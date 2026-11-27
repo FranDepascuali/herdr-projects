@@ -23,12 +23,16 @@ pub fn pane(st: &mut Value, verb: &str, arg2: &str, argv: &[String], flag: &dyn 
             // agent's own program under an npm wrapper. `shell`: the pane's shell is that real process; `infoFails`: herdr
             // does not answer for this pane
             let under = ["tool", "helper", "child", "wrapped"].iter().any(|k| p.b(k));
-            let fg = if st.b("pids") && p.at("agent").is_object() { p.at("agent").i("pid") } else if under { 1 } else if p.b("busy") { shell + 1 } else { shell };
-            let mut front = vec![json!({ "pid": fg, "name": if p.b("wrapped") { "node" } else if under { "agent" } else if p.b("busy") { "sleep" } else { "bash" } })];
+            // `keepAwake`: the agent (its own pid) keeps the machine awake beside itself, as Claude Code does: 6, a
+            // `caffeinate` in its group on /dev/null
+            let awake = p.b("keepAwake") && p.at("agent").is_object();
+            let fg = if (st.b("pids") || awake) && p.at("agent").is_object() { p.at("agent").i("pid") } else if under { 1 } else if p.b("busy") { shell + 1 } else { shell };
+            let mut front = vec![json!({ "pid": fg, "name": if p.b("wrapped") { "node" } else if awake { p.at("agent").s("kind") } else if under { "agent" } else if p.b("busy") { "sleep" } else { "bash" } })];
+            if awake { front.push(json!({ "pid": 6, "name": "caffeinate", "argv": ["caffeinate", "-i", "-t", "300"] })); }
             if p.b("helper") { front.push(json!({ "pid": 2, "name": "mcp-server" })); }
             if p.b("child") { front.push(json!({ "pid": 3, "name": "sleep" })); }
             if p.b("wrapped") { front.push(json!({ "pid": 3, "name": p.at("agent").at("kind") })); }
-            let group = if p.b("busy") { shell + 1 } else if under { fg } else { shell };
+            let group = if p.b("busy") { shell + 1 } else if under || awake { fg } else { shell };
             return ok(json!({ "type": "pane_process_info", "process_info": { "pane_id": p.at("pane_id"), "shell_pid": if p.b("job") { 1 } else if p.b("shell") { p.i("shell") } else { shell }, "foreground_process_group_id": group, "foreground_processes": front } }));
         }
         "layout" => {

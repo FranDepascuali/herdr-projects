@@ -100,12 +100,16 @@ impl Herdr {
     pub fn pane_close(&self, id: &str) -> Option<Value> { self.call(args(&["pane", "close", id])).ok() }
     /// Run a command in the pane, at its shell: typed and entered.
     pub fn pane_run(&self, id: &str, command: &str) -> HRes<Value> { self.when_at_prompt(id, || self.call(args(&["pane", "run", id, command]))) }
+    /// The processes of the pane's foreground group, its shell left out. Empty: only the shell, or herdr does not say.
+    pub fn foreground_pids(&self, id: &str) -> Vec<i64> {
+        let info = self.process_info(id);
+        let shell = info.as_ref().map(|i| i.i("shell_pid")).unwrap_or(-1);
+        info.map(|i| i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect()).unwrap_or_default()
+    }
     /// End the program in the pane's foreground, so the pane is at its shell again. True once herdr sees no agent there.
     pub fn pane_quit(&self, id: &str, wait_ms: i64) -> bool {
         let gone = || matches!(self.agent_get(id), Ok(None));
-        let info = self.process_info(id);
-        let shell = info.as_ref().map(|i| i.i("shell_pid")).unwrap_or(-1);
-        let pids: Vec<i64> = info.map(|i| i.arr("foreground_processes").iter().map(|p| p.i("pid")).filter(|p| *p > 1 && *p != shell).collect()).unwrap_or_default();
+        let pids = self.foreground_pids(id);
         for sig in [libc::SIGTERM, libc::SIGKILL] {
             if pids.is_empty() || gone() { break; }
             for pid in &pids { match super::cli::fake() { Some(f) => f.kill(*pid), None => unsafe { libc::kill(*pid as i32, sig); } } }

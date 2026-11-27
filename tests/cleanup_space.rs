@@ -2,6 +2,9 @@
 //! files stay on disk; and clean-up closes no space with something of yours running in it, nor one herdr cannot answer for.
 use crate::common;
 use common::*;
+
+/// A done task's agent left unused is closed; archive closes the space in its own session.
+mod agent_idle;
 use serde_json::json;
 use std::path::Path;
 use sw::actions::{archive, filing, finish_line, talk};

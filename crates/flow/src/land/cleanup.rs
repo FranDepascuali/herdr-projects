@@ -1,8 +1,8 @@
 //! Remove a task's herdr workspace, worktree and branch. Returns what was kept (and why), so no work is ever lost: a
 //! checkout with unsaved files is never forced. Only things the board created are closed. The space leaves herdr's
-//! sidebar either way: a kept checkout stays on disk, and a reply reopens it. Clean-up takes a while (teardown), and
-//! the agent's terminal is open until its end: whatever it was looked at is looked at again right before anything is
-//! removed. A clean-up put off because the space was in use says so (`retry`), and the housekeeping pass tries again;
+//! sidebar either way: a kept checkout stays on disk, and a reply reopens it. What of its agent's group outlives the
+//! space (a `caffeinate`) is ended (agent_end.rs). Clean-up takes a while (teardown), and the agent's terminal is open
+//! until its end: whatever it was looked at is looked at again right before anything is removed. A clean-up put off because the space was in use says so (`retry`), and the housekeeping pass tries again;
 //! `since` is what the attempt before saw, so nothing that happened in between is missed. What keeps it in use is said
 //! in words (in_use.rs).
 use crate::agents::installed::read_turn_of;
@@ -129,6 +129,8 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // Its session is not there to ask (herdr is down, or gone): whether its agent works is unknown: nothing is touched.
     if still && api.is_none() && !sock.is_empty() && (link.b("pane") || link.b("workspace")) { return later(vec![format!("{} (its herdr session cannot be reached)", tilde(&cwd_of(t).display().to_string()))]); }
     if in_use() { return used(); }
+    // The agent's group, read while its pane is there: what of it outlives its space is ended (agent_end.rs).
+    let group = match (&api, link.b("pane")) { (Some(api), true) => super::agent_end::agent_group(api, link.s("pane")), _ => vec![] };
     let moved = || tip_of() != tip || o.still.map(|f| !f()).unwrap_or(false);
     // Nothing on the branch that your checkout or the commit it started from does not already have.
     let landed = || tip.is_empty() || ["HEAD", t.s("baseSha"), t.s("from")].iter().filter(|r| !r.is_empty()).any(|r| git_out(&root, &["merge-base", "--is-ancestor", &tip, r]).is_ok());
@@ -170,6 +172,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         }
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
     if let Some(api) = &api { flow::spaces::close_repo_space(api, &root); }
+    ends.left.extend(super::agent_end::end_group(&group));
     let mut kept = vec![];
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
     else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {

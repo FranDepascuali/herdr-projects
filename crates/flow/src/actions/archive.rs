@@ -3,15 +3,17 @@ use super::talk::stop_as;
 use crate::leftovers::ends::Ended;
 use crate::err::{Error, Res};
 use crate::flow;
-use crate::herdr::{cli::{current_socket, same_socket}, Herdr};
+use crate::herdr::{cli::{current_socket, same_socket, socket_exists}, Herdr};
+use crate::land::agent_end::{agent_group, close_space, own_space};
 use crate::json::*;
 use crate::runner::runner_alive;
 use crate::store::files::{marker, with_task_lock, SLOT_STAGES};
 use crate::store::repos::folder_of;
 use crate::store::tasks::{find, get, remove, update, update_wait, Change, Task};
 
-/// Archive closes the task's own herdr workspace (the agent ends with it) and frees its temporary files; the
-/// worktree, branch and history stay, and so does what runs from the worktree: its line names it for you to end.
+/// Archive closes the task's own herdr workspace in its own session (the agent ends with it, and so does what it runs
+/// for itself) and frees its temporary files; the worktree, branch and history stay, and so does what runs from the
+/// worktree: its line names it for you to end.
 pub fn archive(id: &str) -> Res<Task> {
     let cur = find(id)?;
     if cur.b("archivedAt") { return Ok(cur); }
@@ -27,22 +29,47 @@ pub fn archive(id: &str) -> Res<Task> {
         Ok(Change::Write)
     })?;
     let before = crate::land::cleanup_ends::before_archive(&t); // sorted while its panes are there (cleanup_ends.rs)
-    let mut closed = false;
-    if !workspace.is_empty() && same_socket(&socket, &current_socket()) {
+    let (mut closed, mut gone, mut wont) = (false, workspace.is_empty(), vec![]);
+    // Its own session is asked, whichever session this runs in: a task of another session is archived all the same.
+    if !workspace.is_empty() && (same_socket(&socket, &current_socket()) || socket_exists(&socket)) {
         let h = Herdr::new(Some(socket));
-        closed = h.workspace_close(&workspace).is_ok();
+        let c = close_own_space(&h, &t);
+        (closed, gone, wont) = (c.closed, c.gone, c.left);
         flow::spaces::close_repo_space(&h, &folder_of(t.s("id")));
     }
-    let left = Ended { ended: vec![], left: crate::land::cleanup_ends::still_running(&t, before, closed) };
+    let mut left = Ended { ended: vec![], left: wont };
+    left.left.extend(crate::land::cleanup_ends::still_running(&t, before, closed));
     // Its agent gone with its space: its temporary files go too, and its line says what that freed.
     let freed = crate::leftovers::sweep::free_ended(&t);
-    if crate::leftovers::said(freed).is_empty() && left.is_empty() { return Ok(t); }
+    if crate::leftovers::said(freed).is_empty() && left.is_empty() && !gone { return Ok(t); }
     update(t.s("id"), |t| {
+        if gone { t.put("spaceClosed", true); }
         if !left.is_empty() { t.put("stillRunning", left.left.clone()); }
         let m = crate::leftovers::with_said(&crate::leftovers::then_say(t.s("msg"), &left.said()), freed);
         t.put("msg", m);
         Ok(Change::Write)
     })
+}
+/// What closing an archived task's own space did: `gone` once it is closed, or no longer its own.
+pub struct SpaceClosed { pub closed: bool, pub gone: bool, pub left: Vec<String> }
+/// Close the archived task's own space with its agent, and end what of the agent's group outlives it (land/agent_end.rs).
+pub fn close_own_space(h: &Herdr, t: &Task) -> SpaceClosed {
+    let Some(ws) = own_space(h, t) else { return SpaceClosed { closed: false, gone: h.alive(), left: vec![] } };
+    let group = agent_group(h, t.at("link").s("pane"));
+    let c = close_space(h, &ws, &group);
+    SpaceClosed { closed: c.closed, gone: c.closed, left: c.left }
+}
+/// An archived task whose space its session could not close then (it was down): closed once that session is up.
+pub fn close_left_open(t: &Task) {
+    let h = Herdr::new(Some(t.at("link").t("socket")));
+    let c = close_own_space(&h, t);
+    if !c.gone { return; }
+    let _ = update(t.s("id"), |t| {
+        if !t.b("archivedAt") { return Ok(Change::Keep); }
+        t.put("spaceClosed", true);
+        if !c.left.is_empty() { let mut l = strings(t.at("stillRunning")); l.extend(c.left.clone()); t.put("stillRunning", l); }
+        Ok(Change::Write)
+    });
 }
 /// Restore changes nothing in herdr and starts nothing.
 pub fn restore(id: &str) -> Res<Task> { let cur = find(id)?; update(cur.s("id"), |t| { t.put("archivedAt", Value::Null); Ok(Change::Write) }) }

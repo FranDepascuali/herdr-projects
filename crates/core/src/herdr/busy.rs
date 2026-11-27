@@ -7,6 +7,14 @@ use super::Herdr;
 use crate::json::*;
 
 const UNSAID: &str = "herdr does not say what runs in it";
+/// Programs an agent runs in its own group for itself, whatever their streams: Claude Code keeps the Mac awake through
+/// a turn with `caffeinate -i -t 300`, its streams on `/dev/null`.
+const AGENT_OWN: &[&str] = &["caffeinate"];
+fn agent_own(p: &Value) -> bool {
+    let argv = strings(p.at("argv"));
+    let prog = argv.first().map(|a| a.rsplit('/').next().unwrap_or(a).to_string()).unwrap_or_else(|| p.t("name"));
+    AGENT_OWN.contains(&prog.as_str())
+}
 
 /// A command line made short: its program, and the first word after it that is no flag (a path by its last part).
 pub fn short(argv: &[String]) -> String {
@@ -28,8 +36,9 @@ pub fn found(pid: i64) -> String {
     format!("{} (pid {pid})", if argv.is_empty() { "a process".into() } else { short(&argv) })
 }
 
-/// What runs in the pane beside the program `agent`: a process of its group that is not its helper, one in a group of
-/// its own under it that is not wired to it (nor under a helper), a job of its shell.
+/// What runs in the pane beside the program `agent`: a process of its group that is not its helper (nor one it runs for
+/// itself, `AGENT_OWN`), one in a group of its own under it that is not wired to it (nor under a helper), a job of its
+/// shell.
 pub fn beside_agent(api: &Herdr, id: &str, agent: &str, all: bool) -> Vec<String> {
     let Some(i) = api.process_info(id) else { return vec![UNSAID.into()] };
     let procs: Vec<&Value> = i.arr("foreground_processes").iter().filter(|p| crate::gate::is_int(p.at("pid"))).collect();
@@ -39,6 +48,7 @@ pub fn beside_agent(api: &Herdr, id: &str, agent: &str, all: bool) -> Vec<String
     let (mut out, mut helpers) = (vec![], vec![]);
     for p in &procs {
         if p.i("pid") == lead || (!agent.is_empty() && p.s("name") == agent) { continue; }
+        if agent_own(p) { helpers.push(p.i("pid")); continue; }
         let w = wiring(p.i("pid"), &front);
         if w != Wiring::Agent { out.push(format!("{} {}", listed(p), w.words())); if !all { return out; } } else { helpers.push(p.i("pid")); }
     }

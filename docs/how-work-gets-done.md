@@ -368,7 +368,9 @@ itself, and its worktree and branch are removed. `workspace.cleanup false` keeps
   an npm wrapper (`codex` installed with npm). They are in the agent's own process group, and an MCP server's input and
   output are wired to the agent itself (a pipe or a socket the agent holds the other end of). What such a helper runs
   under it is its own too (a language server's telemetry, in a group of its own). So a finished agent with MCP or
-  language servers is closed like any other. A command whose streams go elsewhere (the terminal, a file, `/dev/null`) keeps
+  language servers is closed like any other. So is what an agent program runs beside itself for itself whatever its
+  streams: Claude Code keeps the Mac awake through a turn with `caffeinate -i -t 300`, on `/dev/null`. A command whose
+  streams go elsewhere (the terminal, a file, `/dev/null`) keeps
   the space open, in the agent's group or not, and so does one in a group of its own. What cannot be told counts as a
   command.
 - Nor is one Herdr could not answer for, or whose Herdr session is not running: then nothing of the task is touched.
@@ -380,6 +382,18 @@ itself, and its worktree and branch are removed. `workspace.cleanup false` keeps
   task.
 
 A reply to work that was cleaned up starts a new round in a fresh worktree.
+
+**A done task's agent is closed once nobody has used it for a while** (`agent.idleCloseAfter`, `1h` by default,
+`none`: never), so finished agents do not pile up in memory, also with `workspace.cleanup false`. Unused means no turn
+of the agent and no words from you since the task ended. Its space closes with the agent and what the agent runs for
+itself (above); anything of them still running a moment later is ended, and what would not end is named on the task.
+The task, its worktree, branch and conversation stay: a reply starts the agent again in the same conversation, in its
+worktree. Never a task that works, waits for you, is queued or is a [chat](chat.md), nor one with anything else at
+work in its space (a command beside the agent, a pane of yours).
+
+**Archive closes the task's space in its own Herdr session**, whichever session it was archived from, with its agent
+and what the agent runs for itself; anything of them still running a moment later is ended. A session that is not
+running then has the space closed once it is up again.
 
 Herdr also opens the repo itself as a space when it makes a repo's first worktree. That one is closed with the repo's last
 task space, unless it was open before or you use it (a second pane or tab, an agent, a running command, or you are

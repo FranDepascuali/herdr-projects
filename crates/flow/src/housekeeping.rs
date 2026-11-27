@@ -2,8 +2,10 @@
 //! hook, rate-limited by timestamps in the data folder, so nothing important depends on the board being open:
 //! start the jobs asked for from inside a sandbox or by a command (runner/outside.rs), start queued tasks when a slot is
 //! free (and the ones that wait for others, once those are done: after.rs), reconcile each linked task with herdr, try
-//! a start whose runner was lost again (hook/lost.rs), bring waiting tasks up to date when main moved, and poll open
-//! pull requests (housekeeping/prs.rs). One pass per herdr session at a time (housekeeping/once.rs).
+//! a start whose runner was lost again (hook/lost.rs), bring waiting tasks up to date when main moved, close the agents
+//! of done tasks left unused (housekeeping/idle_close.rs), and poll open pull requests (housekeeping/prs.rs). One pass
+//! per herdr session at a time (housekeeping/once.rs).
+pub mod idle_close;
 mod once;
 mod prs;
 pub use prs::poll_prs;
@@ -60,6 +62,11 @@ fn pass(socket: &str, force: Force) {
             // longer than the half minute between tries).
             if get(t.s("id")).is_none_or(|c| runner_alive(&c)) { continue; }
             if due(&format!("tidy-{}", key(t.s("id"))), 30000) { spawn_runner("cleanup", t.s("id"), if t.at("tidy").s("deleteBranch") == "merged" { &["--merged"] } else { &[] }); }
+        }
+        // A done task's agent nobody used for `agent.idleCloseAfter` is closed; a reply starts it again (idle_close.rs).
+        if due(&format!("idle-{}", key(socket)), 60000) {
+            idle_close::idle_pass(&tasks, socket);
+            idle_close::archived_pass(&list(ListOpts { include_archived: true, ..Default::default() }), socket);
         }
         crate::notify::notify_pass(&list(ListOpts::default()));
         resync(&tasks, socket);
