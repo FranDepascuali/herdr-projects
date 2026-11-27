@@ -23,7 +23,7 @@ Each other machine needs, once:
 
 ```sh
 # git, gh, the agent programs it will run, then:
-git clone https://github.com/eliasstravik/herdr-projects && cd herdr-projects
+git clone https://github.com/FranDepascuali/herdr-projects && cd herdr-projects
 herdr plugin link "$PWD"
 sh bin/run.sh install             # gets the program and writes its launcher
 ```

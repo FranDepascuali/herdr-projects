@@ -4,8 +4,12 @@
 has the details. Something not working: [troubleshooting](troubleshooting.md).
 
 ```sh
-herdr plugin install eliasstravik/herdr-projects
+herdr plugin install FranDepascuali/herdr-projects
 ```
+
+This repo is a fork of [eliasstravik/herdr-projects](https://github.com/eliasstravik/herdr-projects) that carries the
+1.x line on, on its `1.x` branch (the original moved on to Shepherdr 2.0). Its releases, and `herdr-projects update`,
+come from this fork.
 
 ## What you need
 
@@ -25,7 +29,7 @@ build step there, which downloads the program. `--ref v1.2.27` takes a given rel
 To keep a checkout of your own instead:
 
 ```sh
-git clone https://github.com/eliasstravik/herdr-projects && cd herdr-projects
+git clone https://github.com/FranDepascuali/herdr-projects && cd herdr-projects
 herdr plugin link "$PWD"          # hooks, the board's tab and the actions
 sh bin/run.sh install             # gets the program, writes its launcher, says how to put it on your PATH
 ```
