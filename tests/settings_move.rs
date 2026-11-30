@@ -57,6 +57,7 @@ fn the_move_the_other_old_names_a_repo_that_merged_by_itself_and_a_new_install_w
         Some(json!({ "worker": { "agent": "codex/gpt-5.5", "effort": "high", "fast": true }, "review": { "when": "never", "rounds": 0, "evidence": false }, "coordinator": { "agent": "none" }, "watcher": { "agent": "codex/mini", "every": "120s" },
         "workspace": { "from": "here", "cleanup": false }, "merge": { "pr": false, "method": "rebase" }, "board": { "machines": "exedev@vm-a, me@vm-b", "theme": "dark" } })));
     assert_eq!(moved(json!({ "reviewAuto": false, "watcher": "off", "autoMerge": false, "machines": "off" })), Some(json!({ "watcher": { "agent": "none" }, "review": { "rounds": 0 }, "merge": { "by": "you" }, "board": { "machines": "none" } })));
+    assert_eq!(moved(json!({ "agent": { "session": "default", "idleCloseAfter": "2h" }, "merge": { "by": "itself" } })), None, "agent.* of today is no old agent");
     assert_eq!(moved(json!({ "review": { "rounds": 5 }, "board": { "agents": 2 } })), None); assert_eq!(moved(json!({})), None); assert_eq!(moved(Value::Null), None); // already new, or nothing
     // a repo whose old file said "land": "auto" merged by itself where you had chosen nothing: a task that ran on that keeps it
     let ran = moved_task(&o(json!({ "id": "p/1", "startedOnce": true, "own": {}, "repoCfg": { "check": "t", "land": "auto" } })), &Obj::new()).unwrap();

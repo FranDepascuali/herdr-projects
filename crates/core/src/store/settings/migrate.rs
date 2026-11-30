@@ -80,10 +80,10 @@ fn moved_facts(cfg: &Value) -> Obj {
     if !cfg.arr("include").is_empty() { f.put("workspace.include", cfg.arr("include").iter().map(text).collect::<Vec<_>>()); }
     f
 }
-const OLD_KEYS: [&str; 35] = ["agent", "model", "effort", "fast", "reviewerModel", "reviewerEffort", "reviewerFast", "coordinatorModel", "coordinatorEffort", "watcherAgent", "watcherModel", "watcherEvery", "helper", "helperModel", "gate", "reviewAuto", "rounds", "artifacts", "serve", "remerge", "worktree", "base", "pr", "autoMerge", "cleanup", "machines", "remoteUser", "max", "skill", "trust", "agentArgs", "theme", "ownTerminal", "webUi", "bell"];
+const OLD_KEYS: [&str; 34] = ["model", "effort", "fast", "reviewerModel", "reviewerEffort", "reviewerFast", "coordinatorModel", "coordinatorEffort", "watcherAgent", "watcherModel", "watcherEvery", "helper", "helperModel", "gate", "reviewAuto", "rounds", "artifacts", "serve", "remerge", "worktree", "base", "pr", "autoMerge", "cleanup", "machines", "remoteUser", "max", "skill", "trust", "agentArgs", "theme", "ownTerminal", "webUi", "bell"];
 fn is_old(file: &Value) -> bool {
     let Some(o) = file.as_object() else { return false };
-    OLD_KEYS.iter().any(|k| o.contains_key(*k)) || ["reviewer", "coordinator", "watcher", "review", "merge"].iter().any(|k| o.get(*k).map(|v| !v.is_object()).unwrap_or(false))
+    OLD_KEYS.iter().any(|k| o.contains_key(*k)) || ["agent", "reviewer", "coordinator", "watcher", "review", "merge"].iter().any(|k| o.get(*k).map(|v| !v.is_object()).unwrap_or(false))
 }
 /// Your old config.json as the new one, or None when it is not in the old shape.
 pub fn moved_config(file: &Value) -> Option<Obj> {
