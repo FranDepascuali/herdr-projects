@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 pub enum Kind { Work, Board, Repo, Coord }
 impl Kind { pub fn name(self) -> &'static str { match self { Kind::Work => "work", Kind::Board => "board", Kind::Repo => "repo", Kind::Coord => "coordinator" } } }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ty { Switch, Choice, Time, Count, Tokens, Agent, Agents, Effort, Access, Text, List, Machines, Notify, Key, Attempts, Keys, Branch, From, Pilot, Issues }
+pub enum Ty { Switch, Choice, Time, Count, Tokens, Agent, Agents, Effort, Access, Text, List, Machines, Notify, Key, Attempts, Keys, Branch, From, Pilot, Issues, Session }
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -93,6 +93,7 @@ pub static SETTINGS: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     s.push(e("workspace.include", "Files copied in", Work, Ty::List, json!("none"), "ignored files a fresh worktree lacks and gets a copy of (`.env`); `.worktreeinclude` in the repo names more").repo());
     s.push(e("workspace.teardown", "Teardown command", Work, Ty::Text, json!("none"), "a command run in the worktree before it is removed").repo());
     s.push(e("workspace.cleanup", "Clean up when done", Work, Ty::Switch, json!(true), "remove a done task's space (so it leaves herdr's sidebar), worktree and branch. More: [when a task is done](how-work-gets-done.md#when-a-task-is-done)"));
+    s.push(e("agent.session", "Herdr session", Work, Ty::Session, json!("none"), "the herdr session a task's agent and space open in: `default` (herdr's own) or a named session (`work`). `none`: the session it is delegated from, by you, a Coordinator or an automation. Set it for a repo whose tasks belong in one session, and they open there whichever session delegates them. A task whose session is not running waits in the queue until it runs. Read when the task is delegated: a task whose space is still open in another session is refused until that space is closed, and then moves, with its worktree and conversation. More: [several boards](several-boards.md)"));
     s.push(e("agent.idleCloseAfter", "Close a done agent after", Work, Ty::Time, json!("1h"), "how long the agent of a done task may go unused (no turn of it, no words from you) before it is closed, to free its memory: a time (`30m`, `4h`) or `none`. Its space closes with it, and so does what it runs for itself (a `caffeinate`); its task, worktree, branch and conversation stay, and a reply starts it again in the same conversation. Done tasks only: never one that works, waits for you, is queued or is a chat, nor one with anything else at work in its space. More: [when a task is done](how-work-gets-done.md#when-a-task-is-done)").none().means("how long a done task's agent may go unused before it is closed; a reply starts it again"));
     // how many try it, and who picks
     s.push(e("attempts.by", "Attempts by", Work, Ty::Attempts, json!(1), "how many attempts are made at once, and by whom: a count (`3`), or a list of agents (`claude, codex, pi`; a model after a slash; a name may repeat). A count means that many of `worker.agent`. Each attempt has its own worktree, branch and tab, runs the check, and holds one of `board.agents`' slots; one that finds no free slot waits its turn. At most 5. `1`: the task is done once, as ever. More: [several attempts](attempts.md)"));

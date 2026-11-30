@@ -38,8 +38,12 @@ fn config_home() -> PathBuf { std::env::var("XDG_CONFIG_HOME").ok().filter(|s| !
 /// The session a plain command talks to: the pane it runs in, else the default session.
 pub fn current_socket() -> String {
     if let Ok(s) = std::env::var("HERDR_SOCKET_PATH") { if !s.is_empty() { return s; } }
+    session_socket(&std::env::var("HERDR_SESSION").unwrap_or_default())
+}
+/// The socket of a herdr session by its name: `default` (or no name) is herdr's own, any other is under `sessions/`.
+pub fn session_socket(name: &str) -> String {
     let base = config_home().join("herdr");
-    match std::env::var("HERDR_SESSION") { Ok(s) if !s.is_empty() => base.join("sessions").join(s).join("herdr.sock"), _ => base.join("herdr.sock") }.display().to_string()
+    if name.is_empty() || name == "default" { base.join("herdr.sock") } else { base.join("sessions").join(name).join("herdr.sock") }.display().to_string()
 }
 pub fn session_name(socket: &str) -> String {
     let parts: Vec<&str> = socket.split('/').collect();

@@ -10,7 +10,6 @@ use crate::store::settings_list::{entry_of, names, Entry, Ty};
 
 pub const NONE: &str = "none";
 fn refuse<T>(msg: String) -> Res<T> { Err(Error::refused(msg)) }
-
 /// How many edits make one word another.
 pub fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -179,6 +178,7 @@ fn check_ty(e: &Entry, v: &Value) -> Res<Value> {
         Ty::Agent => check_agent(e, v),
         Ty::Branch => super::branch::check(name, v),
         Ty::From => super::from::check(name, v),
+        Ty::Session => super::session::check(name, v),
         Ty::Issues => super::issues::check(name, v),
         Ty::Agents => {
             if let Value::String(s) = v { if s.trim().to_lowercase() == NONE { return Ok(json!(NONE)); } }

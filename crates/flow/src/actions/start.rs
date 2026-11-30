@@ -4,7 +4,7 @@ use crate::after::{self, Wait};
 use crate::clock::now;
 use crate::err::Res;
 use crate::flow;
-use crate::herdr::cli::{current_socket, same_socket};
+use crate::herdr::cli::{same_socket, session_name, socket_exists};
 use crate::json::*;
 use crate::research::{turn_refusal, RESEARCH};
 use crate::runner::{runner_alive, spawn_runner};
@@ -13,8 +13,11 @@ use crate::store::files::{with_lock_wait, SLOT_STAGES};
 use crate::store::handovers::fresh_list;
 use crate::store::settings::change::checked;
 use crate::store::settings::lookup::{setting, setting_text, Scope};
+use crate::store::settings::session;
 use crate::store::settings::values::agent_of;
 use crate::store::tasks::{assert_unarchived, find, get, list, update, Change, ListOpts, Task};
+
+const SESSION: &str = "agent.session";
 
 /// What a task that is started afresh forgets: everything its last round left on it. One name per line: a new one
 /// goes beside the names it belongs with, never at the end.
@@ -81,7 +84,13 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
     let deps = match &w.after { Some(r) => Some(after::checked(Some(cur.s("id")), r)?), None => None };
     let asked: Vec<(String, Value)> = asked.into_iter().filter(|(_, v)| !(v.is_null() || *v == json!(""))).collect();
     let values = checked(&asked, &Scope::task(&cur))?;
-    let socket = current_socket();
+    let chosen = values.get(SESSION).cloned().unwrap_or_else(|| setting(SESSION, Some(&cur)));
+    let socket = session::socket_of(&chosen);
+    let away = !socket_exists(&socket);
+    let elsewhere = |t: &Task| t.at("link").b("socket") && !same_socket(t.at("link").s("socket"), &socket);
+    if elsewhere(&cur) && session::named(&chosen) && session::still_open(cur.at("link")) {
+        crate::fail!("{} is still open in herdr session {}, and its {SESSION} is {}: close its space there first.", cur.s("id"), session_name(cur.at("link").s("socket")), session_name(&socket));
+    }
     let mut stale: Vec<Task> = vec![];
     let mut old: Option<(String, String)> = None; // the last round's space, when its clean-up had not closed it yet
     let t = update(cur.s("id"), |t| {
@@ -91,7 +100,10 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
         if t.s("stage") == "pick" { crate::fail!("{id} waits for you to pick one of its attempts: herdr-projects pick {id} <letter>."); }
         if is_agent_stage(t.s("stage")) || runner_alive(t) { crate::fail!("{id} already has an agent working on it."); }
         if t.b("autoMerge") { crate::fail!("{id} is waiting for an automatic merge. Reply to its agent to cancel that first."); }
-        if t.at("link").b("socket") && !same_socket(t.at("link").s("socket"), &socket) { crate::fail!("{id} lives in another herdr session. Open the board there."); }
+        if elsewhere(t) {
+            if !session::named(&chosen) { crate::fail!("{id} lives in another herdr session. Open the board there."); }
+            t.put("link", json!({}));
+        }
         if !values.is_empty() { let s = t.obj_mut("settings"); for (k, v) in &values { s.insert(k.clone(), v.clone()); } }
         // Delegated again while it asked you (docs/gate.md): the new round asks again, once. A review alone is no reason.
         if t.b("mergeIntent") || t.s("stage") == "approval" { t.put("requireApproval", true); }
@@ -117,6 +129,7 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
         t.put("agent", agent.clone()); t.put("app", agent);
         t.put("stage", "queued"); t.put("queuedAt", now()); t.put("msg", ""); t.del("kind"); t.put("since", now()); t.put("watch", Value::Null);
         t.obj_mut("link").put("socket", socket.clone());
+        if away { t.put("msg", format!("Waits for herdr session {} to run.", session_name(&socket))); }
         t.put("mergeIntent", Value::Null); t.put("failure", Value::Null); t.put("expectedWake", Value::Null); t.put("turnOpen", false); t.put("waiting", Value::Null);
         if t.at("review").is_object() { t.obj_mut("review").put("stale", true); }
         for k in ["checkFails", "reviewRounds", "prRounds", "syncRepairs", "retried"] { t.put(k, 0); }
@@ -127,7 +140,7 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
     for c in &stale { let _ = crate::attempts::adopt::discard(&t, c); }
     if let Some((s, w)) = old { flow::spaces::close_later(&s, &w); }
     flow::sidebar::tell_sidebar(&t);
-    start_queued(&socket);
+    if !away { start_queued(&socket); }
     Ok(get(t.s("id")).unwrap_or(t))
 }
 /// Start queued tasks while slots are free. Counting and claiming happen under one lock, so two passes cannot both

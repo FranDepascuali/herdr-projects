@@ -1,10 +1,13 @@
 //! More of a task's life: reconciled with herdr after a gone pane, an exited agent or a missed turn end; a task of
-//! another herdr session; a task outside git; a failed setup; a landed task delegated again in a fresh worktree.
+//! another herdr session; a repo's tasks opened in the session its `agent.session` names; a task outside git; a failed
+//! setup; a landed task delegated again in a fresh worktree.
 use crate::common;
 use common::*;
 use serde_json::json;
 use std::path::Path;
 use sw::json::*;
+use sw::store::settings::change::set_value;
+use sw::store::settings::lookup::Scope;
 
 fn mark_done(w: &World, pane: &str) {
     w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"]["status"] = json!("done"); p["agent"]["seq"] = json!(seq); p["agent"]["completion"] = json!(seq); } } });
@@ -104,4 +107,64 @@ fn delegating_a_landed_task_again_starts_a_new_round_in_a_fresh_worktree_never_i
     assert_ne!(p.s("cwd"), w.root_str());
     let first = prompts(&w, p.s("pane_id"))[0].clone();
     assert!(first.contains("\n\nWork"), "{first}");
+}
+
+fn other_socket() -> String { sw::herdr::cli::session_socket("other") }
+
+#[test]
+fn a_repo_whose_tasks_belong_in_another_session_opens_them_there_once_it_runs() {
+    let w = world();
+    w.script(json!({ "worker": [{ "status": "working" }] }));
+    let id = w.add("Elsewhere");
+    set_value("agent.session", &json!("other"), &Scope::repo("proj")).unwrap();
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!((t.s("stage"), t.s("msg")), ("queued", "Waits for herdr session other to run."));
+    assert_eq!(t.at("link").s("socket"), other_socket());
+    assert!(!t.at("link").b("pane"), "nothing opened in this session");
+    // The other session starts: its folder leads to a running socket (a unix socket's own path is too short for it on macOS).
+    let other = other_socket();
+    let folder = std::path::Path::new(&other).parent().unwrap();
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&w.base, folder).unwrap();
+    sw::housekeeping::housekeeping(&other, sw::housekeeping::Force::Yes);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working");
+    assert_eq!(t.at("link").s("socket"), other);
+    assert!(t.at("link").b("pane"));
+}
+
+#[test]
+fn none_opens_a_task_in_the_session_it_is_delegated_from_and_a_task_moves_to_its_session_once_its_space_is_closed() {
+    let w = world();
+    w.script(json!({ "worker": [{ "status": "working" }] }));
+    let id = w.add("Here");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!((t.s("stage"), t.at("link").t("socket")), ("working", w.socket.clone()));
+    sw::store::tasks::update(&id, |t| { t.put("stage", "done"); Ok(sw::store::tasks::Change::Write) }).unwrap();
+    set_value("agent.session", &json!("other"), &Scope::task(&task(&id))).unwrap();
+    let e = sw::actions::start::delegate(&id, vec![]).unwrap_err().msg;
+    assert_eq!(e, format!("{id} is still open in herdr session default, and its agent.session is other: close its space there first."));
+    let pane = t.at("link").t("pane");
+    w.patch(|s| s["panes"].as_array_mut().unwrap().retain(|p| p.s("pane_id") != pane));
+    delegate(&id);
+    let moved = task(&id);
+    assert_eq!((moved.s("stage"), moved.at("link").t("socket")), ("queued", other_socket()));
+    assert!(!moved.at("link").b("pane"));
+    assert_eq!((moved.s("worktree"), moved.s("session")), (t.s("worktree"), t.s("session")), "its worktree and conversation go with it");
+}
+
+#[test]
+fn a_session_is_default_a_name_herdr_takes_or_none() {
+    let _w = world();
+    let you = Scope::you();
+    for (v, kept) in [("default", "default"), ("trabajo", "trabajo"), ("work-2.b_x", "work-2.b_x"), ("None", "none")] {
+        set_value("agent.session", &json!(v), &you).unwrap();
+        assert_eq!(sw::store::settings::lookup::setting_text("agent.session", None), kept);
+    }
+    for v in ["a/b", ".hidden", "two words", ""] {
+        let e = set_value("agent.session", &json!(v), &you).unwrap_err().msg;
+        assert!(e.contains("agent.session is default, the name of a herdr session"), "{v}: {e}");
+    }
 }
