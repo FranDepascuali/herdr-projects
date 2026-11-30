@@ -220,3 +220,22 @@ fn real_programs_run_sh_downloads_once_and_runs_it() {
     // --fetch only gets the program.
     assert_eq!(run_sh(&b, &["--fetch"]), (0, String::new(), String::new()));
 }
+
+#[test]
+fn run_sh_gives_a_herdr_session_the_board_home_its_homes_line_names() {
+    let (b, _one) = scratch();
+    let p = plugin(&b, "0.3.0");
+    exec(&p.join("target/release/herdr-projects"), "#!/bin/sh\necho \"home=$HERDR_PROJECTS_HOME\"\n");
+    write(&b.join("cfg/homes"), "# session folder\ntrabajo ~/work-board\nallo /abs/allo\n");
+    let home = |env: &[(&str, &str)]| {
+        let mut c = std::process::Command::new("sh");
+        c.arg(p.join("bin/run.sh")).arg("hook").env("PATH", "/usr/bin:/bin").env("HERDR_PLUGIN_CONFIG_DIR", b.join("cfg"));
+        for k in ["HERDR_PROJECTS_HOME", "HERDR_SESSION", "HERDR_SOCKET_PATH"] { c.env_remove(k); }
+        for (k, v) in env { c.env(k, v); }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).trim().to_string()
+    };
+    assert_eq!(home(&[("HERDR_SESSION", "trabajo")]), format!("home={}/home/work-board", b.display()));
+    assert_eq!(home(&[("HERDR_SOCKET_PATH", "/x/.config/herdr/sessions/allo/herdr.sock")]), "home=/abs/allo");
+    assert_eq!(home(&[("HERDR_SOCKET_PATH", "/x/.config/herdr/herdr.sock")]), "home=", "the default session has no line: the usual home");
+    assert_eq!(home(&[("HERDR_SESSION", "trabajo"), ("HERDR_PROJECTS_HOME", "/set")]), "home=/set", "a home set already wins");
+}

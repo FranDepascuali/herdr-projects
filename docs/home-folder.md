@@ -28,6 +28,24 @@
 | only the reports | `HERDR_PROJECTS_REPORTS_DIR` |
 | only the folder the Coordinator starts in | `HERDR_PROJECTS_COORDINATOR_DIR` |
 
+### A board per herdr session
+
+herdr runs every plugin command (the board key, its events, the keeper they start) with its own server's environment,
+so one variable cannot tell two sessions apart. A line in the plugin's `homes` file does: `<session> <folder>`, one per
+line, in the plugin's herdr config folder (`herdr plugin config-dir herdr-projects`, usually
+`~/.config/herdr/plugins/config/herdr-projects/homes`):
+
+```
+# session  folder
+work       ~/.herdr-projects-work
+```
+
+Every command the `work` session runs then has `~/.herdr-projects-work` as its home: its own tasks, Coordinator,
+automations, settings, reports, keeper and launcher (`~/.herdr-projects-work/data/bin/herdr-projects`, which agents of
+that board are handed). A session with no line, `default` included unless it has one, keeps `~/.herdr-projects`.
+`HERDR_PROJECTS_HOME` already set wins over the file. Your own shell's `herdr-projects` is the launcher on your `PATH`:
+put the session's own launcher first there in that session's shells.
+
 What the board starts (an agent's tab, a reviewer's, the command agents are handed) is given `HERDR_PROJECTS_HOME`, and
 a part's own variable only for a part kept somewhere else than its place in the home folder. So `HERDR_PROJECTS_HOME`
 set to a scratch folder in front of a command there moves all of it: none of the real board is reached.

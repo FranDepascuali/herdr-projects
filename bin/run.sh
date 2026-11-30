@@ -12,6 +12,25 @@
 # When there is none it says on stderr what to do and exits 1: it never waits long, so it never holds herdr up.
 # `run.sh --fetch` only gets the program (the plugin's build step), building it from source when it cannot download.
 # HERDR_PROJECTS_RELEASES names another place for the releases (a fork, a mirror, a folder as file:///…).
+# A herdr session can keep a board of its own: a line `<session> <folder>` in the plugin's `homes` file (its herdr config
+# folder) makes that folder the home of every command the session runs, unless HERDR_PROJECTS_HOME is set already.
+if [ -z "${HERDR_PROJECTS_HOME:-}" ]; then
+  homes="${HERDR_PLUGIN_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/plugins/config/herdr-projects}/homes"
+  session="${HERDR_SESSION:-}"
+  if [ -z "$session" ]; then
+    case "${HERDR_SOCKET_PATH:-}" in */sessions/*/herdr.sock) session=${HERDR_SOCKET_PATH%/herdr.sock}; session=${session##*/} ;; esac
+  fi
+  if [ -f "$homes" ]; then
+    while read -r name folder; do
+      case "$name" in "" | \#*) continue ;; esac
+      if [ "$name" = "${session:-default}" ]; then
+        case "$folder" in "~/"*) folder="$HOME/${folder#\~/}" ;; esac
+        HERDR_PROJECTS_HOME=$folder; export HERDR_PROJECTS_HOME
+        break
+      fi
+    done < "$homes"
+  fi
+fi
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(dirname -- "$here")
 PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:$HOME/.cargo/bin"; export PATH
