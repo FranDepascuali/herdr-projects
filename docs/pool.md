@@ -16,14 +16,16 @@ Prepare each once: install, build, pin what must differ per slot (a port), and m
 herdr-projects set workspace.pool "~/work/app-{1..6}" --repo app
 ```
 
-`~` is your home folder and `{1..6}` names six folders, slot 1 first. A list works too:
-`"~/work/app-1, ~/work/app-3"`. `herdr-projects unset workspace.pool --repo app` turns it off: tasks get fresh worktrees
+`~` is your home folder and `{1..6}` names six folders, taken in that order. A list works too:
+`"~/work/app-1, ~/work/app-3"`. A slot's number is the number its folder's name ends in (`~/work/app-3` is slot 3),
+so it matches the simulator or port named after it; where the names do not each end in a number of their own, it is
+the slot's place in the pool (1 for the first). `herdr-projects unset workspace.pool --repo app` turns it off: tasks get fresh worktrees
 again, as without a pool.
 
 Optional, for the same repo:
 
 - `workspace.setup`: run in the slot each time a task's branch is checked out there, before the agent starts. It gets
-  `HERDR_PROJECTS_SLOT` (the slot's number in the pool, 1 for the first) and `HERDR_PROJECTS_BRANCH` beside the usual
+  `HERDR_PROJECTS_SLOT` (the slot's number) and `HERDR_PROJECTS_BRANCH` beside the usual
   `HERDR_PROJECTS_ID`, `HERDR_PROJECTS_WORKTREE` and `HERDR_PROJECTS_REPO`. A slot script of your own fits here:
   `~/work/app-slot switch $HERDR_PROJECTS_SLOT $HERDR_PROJECTS_BRANCH` (an install when the lock file changed).
 - `workspace.teardown`: run in the slot before it is given back, with the same variables.
@@ -47,6 +49,9 @@ cannot be used is passed over and named. The task's branch is then checked out i
 version. After it, the slot's own change is carried onto the new commit's version with a three-way merge
 (`git merge-file`), and the file is marked skip-worktree again. Where the branch changed the very lines the slot pins,
 the slot's file is kept exactly as it was, and the task records the file (`pinsKept`).
+
+The agent is told which slot it works in, that the slot is used by other tasks after it, and to keep its installs,
+build output and pinned files as they are.
 
 ## When every slot is held
 

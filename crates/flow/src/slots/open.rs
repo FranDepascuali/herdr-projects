@@ -49,6 +49,11 @@ pub fn space(api: &Herdr, root: &Path, t: &Task, label: &str) -> Res<Value> {
 }
 /// The slot goes back unused: the start could not put the task in it.
 pub fn unclaim(g: &mut Guard) { let _ = g.set(|t| { if !t.b("worktree") { t.del("slot"); } }); }
+/// What the agent of a task in a slot is told about it: whose folder it is, and what stays for the tasks after it.
+pub fn rule(t: &Obj) -> String {
+    let Some((n, dir)) = held(t) else { return String::new() };
+    format!("Your folder is slot {n} of the repo's pool ({}): a checkout made once and used by one task after another, yours until this task ends. Keep its installs and build output (no git clean, no removing node_modules or build folders), and leave the files git marks skip-worktree (its pinned ports and the like) as they are: commit no change to them.", tilde(&dir.display().to_string()))
+}
 /// The environment a slot's set-up and teardown get beside the board's own: its number and the task's branch.
 pub fn env_of(t: &Obj) -> Vec<(String, String)> {
     held(t).map(|(n, _)| vec![("HERDR_PROJECTS_SLOT".to_string(), n.to_string()), ("HERDR_PROJECTS_BRANCH".to_string(), t.t("branch"))]).unwrap_or_default()

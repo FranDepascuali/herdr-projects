@@ -3,7 +3,7 @@
 //! included: one archived with unsaved work keeps it) and it can be used (core pool/dirs.rs: unusable). With none free
 //! the task waits in the queue and says so, or, with `workspace.poolFull worktree`, starts in a fresh worktree.
 use crate::json::*;
-use crate::pool::{held, of_task, real, unusable, FULL};
+use crate::pool::{held, numbers, of_task, real, unusable, FULL};
 use crate::store::marks::tilde;
 use crate::store::repos::{can_worktree, folder_of};
 use crate::store::settings::lookup::setting_text;
@@ -19,14 +19,15 @@ pub fn wants(t: &Obj) -> bool {
 }
 /// The slots every task holds, and those taken in this same pass.
 pub fn holders() -> Vec<PathBuf> { list(ListOpts { include_archived: true, attempts: true, ..Default::default() }).iter().filter_map(|t| held(t).map(|h| real(&h.1))).collect() }
-/// The first free slot for the task, slot 1 first. `taken`: the slots held now.
+/// The first free slot for the task, in the pool's order. `taken`: the slots held now.
 pub fn claim_for(t: &Obj, taken: &[PathBuf]) -> Claim {
     if !wants(t) { return Claim::None; }
     let root = folder_of(t.s("id"));
     let mut why = vec![];
-    for (i, d) in of_task(t).iter().enumerate() {
+    let dirs = of_task(t);
+    for (d, n) in dirs.iter().zip(numbers(&dirs)) {
         if taken.contains(&real(d)) { continue; }
-        match unusable(&root, d) { Some(w) => why.push(format!("{} {w}", tilde(&d.display().to_string()))), None => return Claim::Slot(i as i64 + 1, d.clone()) }
+        match unusable(&root, d) { Some(w) => why.push(format!("{} {w}", tilde(&d.display().to_string()))), None => return Claim::Slot(n, d.clone()) }
     }
     if setting_text(FULL, Some(t)) == "worktree" { return Claim::None; }
     Claim::Wait(why.join("; "))

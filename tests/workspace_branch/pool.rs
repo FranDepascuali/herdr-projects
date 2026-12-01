@@ -63,6 +63,7 @@ fn a_task_works_in_a_free_slot_with_its_pins_and_builds_and_gives_it_back_detach
     let d = finish_line::details(&id).unwrap();
     assert_eq!(d.at("slot").s("words"), format!("slot 1 ({})", dirs[0].display()));
     assert!(sw::store::settings::show::show_text(&Scope::task(&t)).contains("Holds slot 1"));
+    assert!(sw::delegate::rules(&t).contains("Your folder is slot 1 of the repo's pool"), "the agent is told");
     let mut b = common::board::open(&w.root, 60); b.s.sel = id.clone(); b.load();
     let screen = b.screen(200);
     assert!(screen.iter().any(|l| l.contains("in a slot of 2 · given back when done")), "{}", screen.join("\n"));
@@ -200,6 +201,10 @@ fn pool_folders_are_spelled_out_and_none_means_no_pool() {
     assert_eq!(sw::pool::expand("~/work/app-{1..3}"), (1..=3).map(|n| format!("{home}/work/app-{n}")).collect::<Vec<_>>());
     assert_eq!(sw::pool::expand("/s/{3..2}/x"), vec!["/s/3/x".to_string(), "/s/2/x".to_string()]);
     assert!(sw::pool::expand("/s/{1..1000}").is_empty(), "a slip names nothing");
+    let n = |v: &[&str]| sw::pool::numbers(&v.iter().map(PathBuf::from).collect::<Vec<_>>());
+    assert_eq!(n(&["/w/app-3", "/w/app-4", "/w/app-6"]), vec![3, 4, 6], "named by the number its folder ends in");
+    assert_eq!(n(&["/w/app-1", "/w/web-1"]), vec![1, 2], "the same number twice: by place");
+    assert_eq!(n(&["/w/one", "/w/app-2"]), vec![1, 2]);
     assert!(sw::pool::dirs_in(&json!("none")).is_empty());
     assert_eq!(sw::pool::dirs_in(&json!(["/a", "/b-{1..2}"])).len(), 3);
     assert!(set_value("workspace.pool", &json!("/a"), &Scope::you()).is_err(), "one repo's own");

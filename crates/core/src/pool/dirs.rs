@@ -32,13 +32,22 @@ pub fn dirs_in(v: &Value) -> Vec<PathBuf> {
     let items = match v { Value::String(s) if s.trim() == NONE || s.trim().is_empty() => vec![], Value::String(s) => vec![s.clone()], _ => strings(v) };
     items.iter().filter(|i| i.trim() != NONE).flat_map(|i| expand(i)).filter(|s| !s.is_empty()).map(|s| absolute(Path::new(&s))).collect()
 }
+/// Each folder's slot number: the number its name ends in (`app-3` is slot 3) when every one ends in a number of its
+/// own, else its place in the pool (1 for the first). So a slot keeps the number its simulator or port is named by.
+pub fn numbers(dirs: &[PathBuf]) -> Vec<i64> {
+    let tail = |d: &PathBuf| { let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(); let digits: String = name.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect(); digits.parse::<i64>().ok() };
+    let tails: Vec<Option<i64>> = dirs.iter().map(tail).collect();
+    let mut seen: Vec<i64> = tails.iter().flatten().copied().collect();
+    seen.sort(); seen.dedup();
+    if tails.iter().all(|x| x.is_some()) && seen.len() == dirs.len() { tails.into_iter().flatten().collect() } else { (1..=dirs.len() as i64).collect() }
+}
 pub fn of_task(t: &Obj) -> Vec<PathBuf> { dirs_in(&setting(POOL, Some(t))) }
 pub fn of_repo(repo: &str) -> Vec<PathBuf> { lookup(POOL, &Scope::repo(repo), &yours()).map(|f| dirs_in(&f.value)).unwrap_or_default() }
 /// Is `dir` a slot of any repo's pool: never a leftover, and its builds never go.
 pub fn in_any_pool(dir: &Path) -> bool { let d = real(dir); crate::store::repos::known_repos().keys().any(|r| of_repo(r).iter().any(|p| real(p) == d)) }
 /// A folder as the disk names it, links followed: two spellings of one slot are one slot.
 pub fn real(p: &Path) -> PathBuf { std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()) }
-/// The slot a task holds: its number in the pool (1 for the first) and its folder.
+/// The slot a task holds: its number (numbers) and its folder.
 pub fn held(t: &Obj) -> Option<(i64, PathBuf)> { t.at("slot").is_object().then(|| (t.at("slot").i("n"), PathBuf::from(t.at("slot").s("dir")))) }
 /// Is `dir` the slot the task holds?
 pub fn is_slot(t: &Obj, dir: &str) -> bool { held(t).map(|(_, d)| !dir.is_empty() && real(&d) == real(Path::new(dir))).unwrap_or(false) }

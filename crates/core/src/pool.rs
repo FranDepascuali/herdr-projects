@@ -4,5 +4,5 @@
 //! slot, opening it and handing it back are the flow's (crates/flow/src/slots.rs). More: docs/pool.md.
 pub mod dirs;
 pub mod pins;
-pub use dirs::{dirs_in, expand, held, in_any_pool, is_slot, of_repo, of_task, real, said, unusable, FULL, POOL};
+pub use dirs::{dirs_in, expand, held, in_any_pool, is_slot, numbers, of_repo, of_task, real, said, unusable, FULL, POOL};
 pub use pins::{pinned, switch_keeping};
