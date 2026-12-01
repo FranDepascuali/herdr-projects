@@ -31,6 +31,7 @@ pub mod remote;
 pub mod review_page;
 pub mod runner;
 pub mod shown;
+pub mod slots;
 pub mod state;
 pub mod status_kept;
 pub mod submit;

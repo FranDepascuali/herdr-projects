@@ -13,7 +13,7 @@ use crate::store::tasks::{find, get, remove, update, update_wait, Change, Task};
 
 /// Archive closes the task's own herdr workspace in its own session (the agent ends with it, and so does what it runs
 /// for itself) and frees its temporary files; the worktree, branch and history stay, and so does what runs from the
-/// worktree: its line names it for you to end.
+/// worktree: its line names it for you to end. A slot of the repo's pool goes back (slots/release.rs).
 pub fn archive(id: &str) -> Res<Task> {
     let cur = find(id)?;
     if cur.b("archivedAt") { return Ok(cur); }
@@ -37,6 +37,7 @@ pub fn archive(id: &str) -> Res<Task> {
         (closed, gone, wont) = (c.closed, c.gone, c.left);
         flow::spaces::close_repo_space(&h, &folder_of(t.s("id")));
     }
+    if gone { crate::slots::release::on_archive(&t); } // its slot of the repo's pool goes back once its space is closed
     let mut left = Ended { ended: vec![], left: wont };
     left.left.extend(crate::land::cleanup_ends::still_running(&t, before, closed));
     // Its agent gone with its space: its temporary files go too, and its line says what that freed.
@@ -64,6 +65,7 @@ pub fn close_left_open(t: &Task) {
     let h = Herdr::new(Some(t.at("link").t("socket")));
     let c = close_own_space(&h, t);
     if !c.gone { return; }
+    crate::slots::release::on_archive(t);
     let _ = update(t.s("id"), |t| {
         if !t.b("archivedAt") { return Ok(Change::Keep); }
         t.put("spaceClosed", true);

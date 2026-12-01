@@ -2,6 +2,9 @@
 //! `{n}`, `{slug}` and `{key}` filled in, `-2` when it is taken, never from the repo's own file, and a name git would
 //! not take refused with the nearest one it does.
 use crate::common;
+
+/// A repo's pool of slots: tasks in existing checkouts instead of fresh worktrees.
+mod pool;
 use common::*;
 use serde_json::json;
 use sw::json::*;

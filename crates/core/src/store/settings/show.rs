@@ -102,6 +102,12 @@ pub fn show_text(scope: &Scope) -> String {
         lines.push(String::new());
         lines.push(format!("Attempts: {}", t.arr("attempts").iter().map(|a| format!("{} {}{}", a.s("letter"), a.s("agent"), if t.at("picked").s("letter") == a.s("letter") { " (chosen)" } else { "" })).collect::<Vec<_>>().join(" · ")));
     }
+    // The slot of its repo's pool it holds (workspace.pool), or the one it waits for.
+    if let Some(t) = task {
+        let slot = crate::pool::said(t);
+        let line = if !slot.is_empty() { format!("Holds {slot}") } else if t.s("stage") == "queued" && t.b("poolWait") { format!("Waits for a free slot of {}{}", t.s("poolWait"), if t.b("poolWhy") { format!(" ({})", t.s("poolWhy")) } else { String::new() }) } else { String::new() };
+        if !line.is_empty() { lines.push(String::new()); lines.push(line); }
+    }
     let mut out = vec![head];
     out.extend(lines);
     if !bad.is_empty() { out.push(String::new()); out.push("Not counted (the next place down is used for each):".into()); out.extend(bad.iter().map(|b| format!("  {b}"))); }

@@ -53,6 +53,11 @@ pub fn base_ref(root: &Path, t: &Obj) -> Res<String> {
     if git_out(root, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{b}")]).is_ok() { return Ok(format!("origin/{b}")); }
     crate::refuse!("Could not fetch {b} (workspace.from) from origin, and it was never fetched here: {said}. Make sure origin can be reached without a password (git fetch origin {b}), then delegate again.")
 }
+/// The commit a task's branch starts from, for what base_ref gave: your checkout's own for `HEAD`.
+pub fn start_commit(root: &Path, from: &str) -> Res<String> {
+    if from == "HEAD" { let h = flow::git::head_of(root); if !h.is_empty() { return Ok(h); } }
+    git_out(root, &["rev-parse", from])
+}
 /// Does this task's start name a branch (`workspace.from develop`)? Kept on it as `fromNamed`: it then lands on that
 /// branch, also when that is origin's main (sync.rs).
 pub fn named_start(t: &Obj) -> bool { named(&setting_text("workspace.from", Some(t))).is_some() }

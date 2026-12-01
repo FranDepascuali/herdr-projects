@@ -8,6 +8,7 @@ use crate::herdr::cli::{same_socket, session_name, socket_exists};
 use crate::json::*;
 use crate::research::{turn_refusal, RESEARCH};
 use crate::runner::{runner_alive, spawn_runner};
+use crate::slots;
 use crate::store::attempts::attempts_of;
 use crate::store::files::{with_lock_wait, SLOT_STAGES};
 use crate::store::handovers::fresh_list;
@@ -26,6 +27,9 @@ const FRESH: &[&str] = &[
     "startedAgentAt",
     "cleaned",
     "worktree",
+    "slot",
+    "poolWait",
+    "poolWhy",
     "branch",
     "from",
     "fromNamed",
@@ -155,11 +159,15 @@ pub fn start_queued(socket: &str) -> Vec<String> {
         let mut busy = all.iter().filter(|t| SLOT_STAGES.contains(&t.s("stage")) && !t.b("autoMerge") && !crate::finish::line::in_line(t)).count() as i64;
         let waiting = crate::shown::queue::order(all.iter(), socket); // the order the board says (Q#1, Q#2 …)
         let max = setting("board.agents", None).as_i64().unwrap_or(4);
+        let mut held: Option<Vec<std::path::PathBuf>> = None; // the pool's slots held now, read once a task wants one
         for w in waiting {
             if busy >= max { break; }
             if crate::leftovers::room::still_waiting(w) { continue; } // no room on the disk yet: no runner for it
-            let t = update(w.s("id"), |t| { if t.s("stage") != "queued" { return Ok(Change::Keep); } crate::hook::ask_start(t); t.put("msg", ""); Ok(Change::Write) })?;
+            let claim = if slots::wants(w) { slots::claim_for(w, held.get_or_insert_with(slots::claim::holders)) } else { slots::Claim::None };
+            if let slots::Claim::Wait(why) = &claim { slots::claim::wait(w, why); continue; } // the next task may be of another repo
+            let t = update(w.s("id"), |t| { if t.s("stage") != "queued" { return Ok(Change::Keep); } crate::hook::ask_start(t); t.put("msg", ""); if t.s("stage") == "starting" { slots::claim::hold(t, &claim); } Ok(Change::Write) })?;
             if t.s("stage") != "starting" { continue; }
+            if let (slots::Claim::Slot(_, d), Some(h)) = (&claim, held.as_mut()) { h.push(crate::pool::real(d)); }
             busy += 1;
             started.push(t.t("id"));
         }

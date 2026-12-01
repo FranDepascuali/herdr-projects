@@ -46,7 +46,7 @@ pub fn ask(cache: &Path) -> Vec<Left> {
         let wt = crate::sync::tree_of(t);
         let finished = t.s("stage") == "done" || t.b("archivedAt");
         // A clean-up still to come (`tidy`), or one you turned off, is no leftover.
-        if wt.is_empty() || !finished || t.b("tidy") || setting("workspace.cleanup", Some(t)) != json!(true) { continue; }
+        if wt.is_empty() || !finished || t.b("tidy") || setting("workspace.cleanup", Some(t)) != json!(true) || crate::pool::held(t).is_some() { continue; } // a slot of a repo's pool is never removed
         let id = crate::store::keys::say_id(t.s("id"), &crate::store::keys::repo_keys());
         out.push(Left { path: PathBuf::from(&wt), repo: crate::store::repos::folder_of(t.s("id")), why: Why::Finished(format!("{id}, which is {}", if t.b("archivedAt") { "archived" } else { "done" })), bytes: 0, more: false });
     }
@@ -60,7 +60,7 @@ pub fn ask(cache: &Path) -> Vec<Left> {
             let (Some(path), false) = (get("worktree "), i == 0) else { continue };
             let branch = get("branch refs/heads/").unwrap_or_default();
             if w.lines().any(|l| l.starts_with("prunable")) { out.push(Left { path: path.into(), repo: repo.clone(), why: Why::Gone, bytes: 0, more: false }); continue; }
-            if start.is_empty() || !branch.starts_with(&start) || owned.contains(&real(&path)) { continue; }
+            if start.is_empty() || !branch.starts_with(&start) || owned.contains(&real(&path)) || crate::pool::in_any_pool(std::path::Path::new(&path)) { continue; }
             out.push(Left { path: path.into(), repo: repo.clone(), why: Why::NoTask(branch), bytes: 0, more: false });
         }
     }

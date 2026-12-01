@@ -35,12 +35,16 @@ pub fn number(rows: &mut [Obj]) {
 pub fn tag(r: &Obj) -> String { if queued(r) && r.i("queuePlace") > 0 { format!("Q#{}", r.i("queuePlace")) } else { String::new() } }
 /// It waits for room on a disk (leftovers/room.rs), not for a free slot.
 pub fn waits_disk(r: &Obj) -> bool { r.s("stage") == "queued" && r.b("diskWait") && !r.b("archivedAt") }
+/// It waits for a slot of its repo's pool (slots/claim.rs), not for a place among `board.agents`.
+pub fn waits_pool(r: &Obj) -> bool { r.s("stage") == "queued" && r.b("poolWait") && !r.b("archivedAt") }
 /// What a task in the queue waits for, in words: "waiting for disk space", or "waiting for a free slot".
 pub fn waits_for(r: &Obj) -> &'static str { if waits_disk(r) { DISK } else { WAITING } }
-/// "waiting for a free slot, Q#2", "waiting for disk space, Q#1", or "queued after HSW-6": where a queued task stands, in words.
+/// "waiting for a free slot, Q#2", "waiting for a free slot of app, Q#1" (its repo's pool), "waiting for disk space,
+/// Q#1", or "queued after HSW-6": where a queued task stands, in words.
 pub fn words(r: &Obj) -> String {
     if waits_after(r) { return crate::after::row_line(r); }
-    let (w, q) = (waits_for(r), tag(r)); if q.is_empty() { w.into() } else { format!("{w}, {q}") }
+    let w = if waits_pool(r) && !waits_disk(r) { format!("{WAITING} of {}", r.s("poolWait")) } else { waits_for(r).to_string() };
+    let q = tag(r); if q.is_empty() { w } else { format!("{w}, {q}") }
 }
 /// The same in a word or two, for herdr's sidebar (its place is beside it): "queued", or "waiting for disk space".
 pub fn short(r: &Obj) -> &'static str { if waits_disk(r) { DISK } else { crate::status_words::QUEUED } }

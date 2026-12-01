@@ -1,7 +1,8 @@
 //! Old build output in a worktree a done or archived task kept (a clean-up that kept unsaved work, or
 //! `workspace.cleanup` off): `target/`, `node_modules/` and `.next/` (at most three folders down), once nothing changed
 //! on the task for `board.oldBuilds` days. Only what git ignores goes: never a file the work is made of, and never in a
-//! worktree something still runs from but the task's own agent, at rest. The next build makes it again.
+//! worktree something still runs from but the task's own agent, at rest, and never in a slot of a repo's pool. The next
+//! build makes it again.
 use crate::json::*;
 use crate::store::repos::git_out;
 use crate::store::settings::lookup::setting;
@@ -37,6 +38,7 @@ pub fn old_builds_of(t: &Task, agent: Option<i32>) -> Vec<PathBuf> {
     let tree = PathBuf::from(t.s("worktree"));
     if !t.b("worktree") || !tree.is_dir() || !old_enough(t) || !super::procs::in_folder_but(&tree, agent).is_empty() { return vec![]; }
     if tree == crate::store::repos::folder_of(t.s("id")) { return vec![]; } // the human's own checkout, never
+    if crate::pool::held(t).is_some() || crate::pool::in_any_pool(&tree) { return vec![]; } // a slot of a repo's pool: its builds are why it is there
     super::orphans::remember(&tree); // its worktree folder is trusted from here on (leftovers.rs)
     build_dirs(&tree).into_iter().filter(|d| git_out(&tree, &["check-ignore", "-q", &d.display().to_string()]).is_ok()).collect()
 }

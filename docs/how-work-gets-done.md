@@ -16,6 +16,7 @@ All of this runs with the board open or closed.
 - **In a git repo**, the plugin asks Herdr for a worktree space (`herdr worktree create`), on its own branch
   (`work/<n>-<title>`), started from the remote's default branch (or from your commit, with `--workspace.from here`, or
   from another branch at the remote, with `--workspace.from develop`). A task in a repo never works in your checkout.
+  A repo with `workspace.pool` set works in one of its prepared checkouts instead: [a pool of slots](pool.md).
 - **Tasks of one repo can start at the same moment.** Herdr is handed the commit the task starts from, not
   `origin/main`, so git writes no upstream into the repo's shared `.git/config` at the start (the push at the finish
   sets it). Another git command holding that file anyway (`could not lock config file`) is waited out, five tries in

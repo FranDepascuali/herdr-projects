@@ -3,7 +3,7 @@
 use super::launch::{again_prompt, agent_now, exists, resumable, start_agent, unsent_prompt};
 use super::rules::{first_prompt, turned_words};
 use super::config_lock::making;
-use super::from::{base_ref, named_start, refuse_start};
+use super::from::{base_ref, named_start, refuse_start, start_commit};
 use super::worktree::{copy_includes, exclude_rule_dir, free_branch};
 use crate::agents::start_failed as sf;
 use crate::board::keys::key_name;
@@ -92,8 +92,12 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         let mut copy = false;
         let (res, mut patch): (Value, Obj);
         if exists(t.s("worktree")) {
-            res = flow::spaces::opening_worktree(&api, &root, || api.worktree_open(&root.display().to_string(), t.s("worktree"), &label))?;
+            res = crate::slots::open::space(&api, &root, &t, &label)?;
             patch = Obj::new();
+        } else if crate::slots::held(&t).is_some() { // a slot of the repo's pool (slots/open.rs)
+            let again = crate::slots::open::has_branch(&root, &t);
+            let from = if again { t.t("from") } else { match base_ref(&root, &t) { Ok(f) => f, Err(e) => { crate::slots::open::unclaim(g); return refuse_start(g, &e.msg); } } };
+            (res, patch) = match crate::slots::open::open(&api, &root, &t, &label, &from, named_start(&t)) { Ok(x) => x, Err(e) => { crate::slots::open::unclaim(g); return Err(e); } };
         } else if can_worktree(&root) && !t.b("startedOnce") { // a task in a repo always works in a worktree of its own
             let from = match base_ref(&root, &t) { Ok(f) => f, Err(e) => return refuse_start(g, &e.msg) };
             // A repo with no commits yet has nothing to branch from: give it an empty first commit (files and index stay).
@@ -106,7 +110,7 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
             // The worktree starts from the commit, not from `origin/main`: a branch made from a remote-tracking ref gets
             // its upstream written into the repo's shared .git/config, which two starts at once fight over. The push
             // at the finish sets the upstream (`push -u`).
-            let base = if from == "HEAD" { let h = flow::git::head_of(&root); if h.is_empty() { git_out(&root, &["rev-parse", &from])? } else { h } } else { git_out(&root, &["rev-parse", &from])? };
+            let base = start_commit(&root, &from)?;
             // An attempt works in a tab of its task's one space; any other task in a space of its own.
             res = making(&root, &branch, &base, || Ok(if t.b("attemptOf") { crate::attempts::place::open_place(&api, &root, &t, &branch, &base)? } else { flow::spaces::opening_worktree(&api, &root, || api.worktree_create(&root.display().to_string(), &branch, &base, &label))? }))?;
             let dir = if res.at("worktree").b("path") { res.at("worktree").t("path") } else { res.at("workspace").at("worktree").t("checkout_path") };
@@ -143,7 +147,7 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         let setup = command_of(&setting("workspace.setup", Some(&t)));
         if !setup.is_empty() {
             t = g.set(|t| { t.put("stage", "setup"); t.put("msg", format!("Setting up: {setup}")); })?;
-            let env = vec![("HERDR_PROJECTS_ID".to_string(), t.t("id")), ("HERDR_PROJECTS_WORKTREE".into(), cwd_of(&t).display().to_string()), ("HERDR_PROJECTS_REPO".into(), root.display().to_string())];
+            let env = vec![("HERDR_PROJECTS_ID".to_string(), t.t("id")), ("HERDR_PROJECTS_WORKTREE".into(), cwd_of(&t).display().to_string()), ("HERDR_PROJECTS_REPO".into(), root.display().to_string())].into_iter().chain(crate::slots::open::env_of(&t)).collect::<Vec<_>>();
             let alive = || g.check().is_ok();
             let out = sh(&setup, &cwd_of(&t), &env, 15.0, Some(&alive), None);
             if out.aborted { return Ok(()); }
@@ -201,7 +205,7 @@ fn restart_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         if ws.is_some() && t.b("attemptOf") { pane = crate::attempts::place::reopen_place(&api, &t)?; } // an attempt: a tab of its own again
         else if let Some(ws) = &ws { if let Some(first) = api.panes(Some(ws.s("workspace_id")))?.into_iter().next() { pane = Some(api.pane_split(first.s("pane_id"), &cwd_of(&t).display().to_string(), "right", &board_env())?); } }
         if pane.is_none() {
-            let res = if exists(t.s("worktree")) { flow::spaces::opening_worktree(&api, &root, || api.worktree_open(&root.display().to_string(), t.s("worktree"), &flow::sidebar::space_label(&t)))? }
+            let res = if exists(t.s("worktree")) { crate::slots::open::space(&api, &root, &t, &flow::sidebar::space_label(&t))? }
                 else { api.workspace_create(&cwd_of(&t).display().to_string(), &flow::sidebar::space_label(&t), &board_env())? };
             pane = Some(root_pane(&api, &res)?);
         }
@@ -227,7 +231,7 @@ pub fn reopen(id: &str, restart: bool) -> Res<(Value, bool, Task)> {
         None => {
             if !exists(t.s("worktree")) { crate::fail!("Its terminal is gone. Reply or delegate again to start its agent."); }
             let root = folder_of(t.s("id"));
-            let res = flow::spaces::opening_worktree(&api, &root, || api.worktree_open(&root.display().to_string(), t.s("worktree"), &flow::sidebar::space_label(&t)))?;
+            let res = crate::slots::open::space(&api, &root, &t, &flow::sidebar::space_label(&t))?;
             let p = root_pane(&api, &res)?;
             t = update_wait(t.s("id"), 2000, |t| { link_pane(t, &p, "", true); Ok(Change::Write) })?;
             flow::tabs::name_agent_tab(&api, p.s("tab_id"), Some(&t));

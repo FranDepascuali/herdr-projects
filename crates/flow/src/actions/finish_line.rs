@@ -265,6 +265,7 @@ pub fn details(id: &str) -> Res<Value> {
         "pr": if t.b("pr") { t.at("pr").clone() } else { Value::Null },
         "worktree": if t.b("worktree") { t.at("worktree").clone() } else { Value::Null },
         "branch": if t.b("branch") { t.at("branch").clone() } else { Value::Null },
+        "slot": if t.at("slot").is_object() { json!({ "n": t.at("slot").at("n"), "dir": t.at("slot").at("dir"), "words": crate::pool::said(&t) }) } else { Value::Null }, // the slot of its repo's pool it holds
         "kept": if t.b("kept") { t.at("kept").clone() } else { Value::Null },
         "stillRunning": if t.b("stillRunning") { t.at("stillRunning").clone() } else { Value::Null }, // what its clean-up or archive left for you to end
         "inUse": if t.at("tidy").b("inUse") { t.at("tidy").at("inUse").clone() } else { Value::Null }, // what keeps its space in use, every thing
@@ -272,7 +273,7 @@ pub fn details(id: &str) -> Res<Value> {
         "addedBy": crate::autopilot::history::added_by(&t), // you, an automation, a coordinator's autopilot, or which coordinator you asked
     }));
     // Waiting in the queue: its place, and in words ("waiting for a free slot, Q#2", "waiting for disk space, Q#1").
-    if let Some(n) = crate::flow::live::queue_place(&t) { let mut q = t.clone(); q.put("queuePlace", n); out.put("queue", json!({ "place": n, "words": crate::shown::queue::words(&q) })); }
+    if let Some(n) = crate::flow::live::queue_place(&t) { let mut q = t.clone(); q.put("queuePlace", n); out.put("queue", json!({ "place": n, "words": crate::shown::queue::words(&q), "slotsUnusable": t.at("poolWhy") })); }
     // A merge that waits for GitHub's checks: which ones, each once (the row says only how far they are).
     if t.b("checksWait") { let w = t.at("checksWait"); out.put("checksWaitingFor", json!(crate::land::checks::unique(strings(w.at("names")).into_iter().chain(strings(w.at("flows")))))); }
     // What it waits for, or waited for (after.rs): each task as it stands now, and what was handed over when it started.
