@@ -261,6 +261,23 @@ nothing in its worktree, branch or pull request: a conflict is handled as a real
 approve; a clean one changes nothing. After your yes, main is merged, checked again and the work lands, as always.
 `always` (built in) is the behaviour described above.
 
+**Rebase instead of merge: `merge.sync rebase`.** For repos where a pull request must never hold a merge commit. It
+updates at the same moments as `always` (before review, whenever main moves while the task waits, after your yes, for a
+named base such as `workspace.from develop` too), but replays the task's own commits onto main (`git rebase`) instead of
+merging main in. Set it with `herdr-projects set merge.sync rebase --repo <name>`.
+
+- The rebased branch replaces the old one at the remote with `git push --force-with-lease=<branch>:<commit>`, pinned to
+  the commit the board itself last pushed there. Anything else on the branch at the remote (someone's push, an agent's
+  own) makes the push fail with `Could not push the branch`; nothing is overwritten.
+- A rebase that conflicts is aborted at once, so the branch is as it was, and goes to the task's agent as `Rebase
+  conflict with main`: it is told to rebase onto the target commit itself, resolve each conflict, and not merge or push.
+  Its agent's rules say the same.
+- A clean rebase by the board keeps a passed review, as a clean merge does (the task says `Rebased onto main, tests
+  pass, review 2 still stands`). A conflict the agent resolved in a rebase is reviewed again: the rule below reads merge
+  commits only.
+- A branch that already holds main is current and is not rebased. Merge commits made before the setting changed stay
+  until the next rebase, which drops them.
+
 **A clean update is silent.** If it changed the commit, the check runs again on the result. The review is not repeated
 when taking main in is all that happened to work that already passed ([below](#a-review-that-passed-is-not-repeated-for-a-merge-of-main)),
 or when the update touched none of the files the task itself changed. The verdict you have stands, and the task does not

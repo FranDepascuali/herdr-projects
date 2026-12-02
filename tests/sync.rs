@@ -10,6 +10,9 @@ use std::path::Path;
 use sw::actions::{filing, finish_line, talk};
 use sw::json::*;
 
+/// The branch kept current by rebase instead (`merge.sync rebase`).
+mod rebase;
+
 fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
 fn main_moves(w: &World, file: &str, body: &str) -> String { std::fs::write(w.root.join(file), body).unwrap(); git(&w.root, &["add", "-A"]); git(&w.root, &["commit", "-qm", &format!("main: {file}")]); git(&w.root, &["rev-parse", "HEAD"]) }
 /// A task whose agent stopped to ask, so main can move before its work is finished.

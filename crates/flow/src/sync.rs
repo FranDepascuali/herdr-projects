@@ -2,11 +2,12 @@
 //! before a finished turn is checked and reviewed, again whenever main moves while the task waits for you (under
 //! `merge.sync approve` only a test merge then, sync/probe.rs), and one last time after you approve (land/). The agent
 //! hears about it only when a real conflict exists. A merge attempt that fails is always rolled back, and the human's
-//! checkout is never touched.
+//! checkout is never touched. Under `merge.sync rebase` the branch is rebased onto main instead (sync/rebase.rs).
 pub mod conflict;
 pub mod conflict_log;
 pub mod merge_only;
 pub mod probe;
+pub mod rebase;
 pub use conflict::{conflict_back, conflict_failure, conflict_message};
 pub use merge_only::merge_only;
 use crate::flow::git::{has_origin, head_of};
@@ -95,7 +96,7 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]
-pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String }
+pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String, pub rebased: bool }
 /// Fetch main and merge it into the task's branch. Every result that looked at main carries `seen`: where main stood in
 /// the form known_target gives it, for exactly the commit that was merged here.
 pub fn sync_main(t: &Task, tree: &str) -> Synced { look(t, tree, false) }
@@ -129,6 +130,7 @@ fn look(t: &Task, tree: &str, test: bool) -> Synced {
     let r = Synced { target: target.clone(), seen, base, onto, adopt, ..Default::default() };
     if git_out(tree, &["merge-base", "--is-ancestor", &target, &tip]).is_ok() { return Synced { status: "current", head: before, ..r }; }
     if test { return probe::test_merge(tree, &tip, Synced { before, ..r }); }
+    if rebase::by_rebase(t) { return rebase::rebase(tree, Synced { before, ..r }); }
     if let Err(e) = git_out(tree, &["merge", "--no-edit", &target]) {
         let files = git_out(tree, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
         // Rolled back means: no merge is in progress any more and the branch is where it was.
@@ -137,12 +139,15 @@ fn look(t: &Task, tree: &str, test: bool) -> Synced {
         return Synced { status: "conflict", files, restored, before, out: e.msg, ..r };
     }
     let head = head_of(tree);
-    // What the update changed here, against what the task itself changed. Unknown counts as overlapping.
-    let overlap = (|| -> crate::err::Res<Vec<String>> {
-        let theirs: std::collections::HashSet<String> = lines(&git_out(tree, &["diff", "--name-only", "--no-renames", &before, &head])?).into_iter().collect();
-        Ok(lines(&git_out(tree, &["diff", "--name-only", "--no-renames", &format!("{target}...{before}")])?).into_iter().filter(|f| theirs.contains(f)).collect())
-    })().ok();
+    let overlap = overlap(tree, &before, &head, &target);
     Synced { status: "merged", before, head, overlap, ..r }
+}
+/// What the update changed here, against what the task itself changed. Unknown (None) counts as overlapping.
+fn overlap(tree: &Path, before: &str, head: &str, target: &str) -> Option<Vec<String>> {
+    (|| -> crate::err::Res<Vec<String>> {
+        let theirs: std::collections::HashSet<String> = lines(&git_out(tree, &["diff", "--name-only", "--no-renames", before, head])?).into_iter().collect();
+        Ok(lines(&git_out(tree, &["diff", "--name-only", "--no-renames", &format!("{target}...{before}")])?).into_iter().filter(|f| theirs.contains(f)).collect())
+    })().ok()
 }
 fn retry_ms() -> i64 { std::env::var("HERDR_PROJECTS_SYNC_RETRY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60000) }
 pub fn skip_why(r: &Synced) -> String { format!("your checkout is on {}, not on {}, the branch this task lands on", r.onto.as_deref().filter(|s| !s.is_empty()).unwrap_or("no branch"), r.want) }

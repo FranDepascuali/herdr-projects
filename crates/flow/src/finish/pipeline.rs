@@ -89,12 +89,13 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
     // passed its review and has only taken main in since (sync::merge_only is the rule): the check proves the result.
     let mut kept: Option<Value> = None;
     let mut kept_how: Option<Value> = None;
-    if let Some(r) = sync_r { if r.status == "merged" && r.overlap.as_ref().map(|o| o.is_empty()).unwrap_or(false) && t.s("reviewedHead") == r.before { kept = current_review(&t).cloned(); if kept.is_some() { kept_how = Some(json!({ "from": r.before, "merges": 1, "resolved": [] })); } } }
+    if let Some(r) = sync_r { if r.status == "merged" && r.overlap.as_ref().map(|o| o.is_empty()).unwrap_or(false) && t.s("reviewedHead") == r.before { kept = current_review(&t).cloned(); if kept.is_some() { kept_how = Some(json!({ "from": r.before, "merges": 1, "resolved": [], "rebased": r.rebased })); } } }
     if kept.is_none() && !check.is_empty() && !tree.is_empty() && ch.s("review.when") != "never" {
         if let (Some(r), Some((review, head, _))) = (sync_r.filter(|r| !r.target.is_empty()), passed_review(&t)) {
-            let m = sync::merge_only(&tree, &head, &r.target);
+            // The board's own clean rebase of exactly the reviewed commits is what a clean merge of main is.
+            let m = if r.rebased && r.status == "merged" && r.before == head { json!({ "ok": true, "from": head, "merges": 1, "resolved": [], "rebased": true }) } else { sync::merge_only(&tree, &head, &r.target) };
             // Where the task merges with nobody's yes, only the board's own clean merge of main stands in for a review.
-            if m.b("ok") && !(!m.arr("resolved").is_empty() && super::auto_merge::merges_itself(&t)) { kept = Some(review); kept_how = Some(json!({ "from": m.at("from"), "merges": m.at("merges"), "resolved": m.at("resolved") })); }
+            if m.b("ok") && !(!m.arr("resolved").is_empty() && super::auto_merge::merges_itself(&t)) { kept = Some(review); kept_how = Some(json!({ "from": m.at("from"), "merges": m.at("merges"), "resolved": m.at("resolved"), "rebased": m.b("rebased") })); }
         }
     }
     if t.b("setupPending") && !setup.is_empty() {
@@ -115,7 +116,7 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
         let (r, _) = run_check(g, id, &run.cmd, run.short(), &folder, &env, &root, ms(ch.s("check.timeout")) as f64 / 60000.0)?;
         if r.aborted { return Ok(()); }
         if !r.ok {
-            let merged = if kept.is_some() { " The branch was only re-merged with main since its review passed, so the tests ran instead of a new review." } else { "" };
+            let merged = if kept.is_some() { format!(" The branch was only {} main since its review passed, so the tests ran instead of a new review.", if kept_how.as_ref().is_some_and(|k| k.b("rebased")) { "rebased onto" } else { "re-merged with" }) } else { String::new() };
             let fails = get(id).map(|c| c.i("checkFails")).unwrap_or(0) + 1;
             let rounds = ch.i("review.rounds");
             let last = fails > rounds; // it goes back by itself `review.rounds` times
@@ -186,7 +187,9 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
             // As long as `merge.pushTimeout` allows: a repo's pre-push hook may run its tests.
             let limit = ch.s("merge.pushTimeout").to_string();
             let most = match ms(&limit) { 0 => u64::MAX, l => l as u64 };
-            git_slow(tp, &["push", "-u", "--force-with-lease", "origin", t.s("branch")], most).map_err(|e| if e.msg.contains(TIMED_OUT) { crate::err::Error::new(format!("{} (merge.pushTimeout): a slow pre-push hook? Raise it with herdr-projects set merge.pushTimeout 10m --repo {}", e.msg, t.s("repo"))) } else { e })?;
+            // A rebased branch (`merge.sync rebase`) goes over only the commit the board itself last pushed there.
+            let lease = if sync::rebase::by_rebase(&t) { sync::rebase::lease(tp, &t) } else { "--force-with-lease".into() };
+            git_slow(tp, &["push", "-u", &lease, "origin", t.s("branch")], most).map_err(|e| if e.msg.contains(TIMED_OUT) { crate::err::Error::new(format!("{} (merge.pushTimeout): a slow pre-push hook? Raise it with herdr-projects set merge.pushTimeout 10m --repo {}", e.msg, t.s("repo"))) } else { e })?;
             let ph = git_out(tp, &["rev-parse", &format!("refs/remotes/origin/{}", t.s("branch"))])?;
             g.set(|t| t.put("prHead", ph.clone()))?;
             let mut url = t.t("pr");

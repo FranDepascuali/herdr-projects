@@ -27,7 +27,7 @@ pub fn rules(t: &Obj) -> String {
     let check = command_of(w.at("check.command"));
     let words = role_of("worker", &|n| w.at(n).clone()).instructions;
     let tree = if planner { String::new() } else if t.b("worktree") && chat { c::chat_tree(t) } else if t.b("worktree") && research { r::research_tree(t) } else if t.b("worktree") {
-        format!("You are in your own git worktree on branch {}; the human's checkout is elsewhere and untouched. Commit your work on this branch with clear messages. Do not push, merge into the human's branch or switch branches yourself (you may bring the base branch into your own branch to resolve a conflict). When you finish, the board runs the repo's check and opens the pull request.", t.s("branch"))
+        format!("You are in your own git worktree on branch {}; the human's checkout is elsewhere and untouched. Commit your work on this branch with clear messages. Do not push, merge into the human's branch or switch branches yourself ({}). When you finish, the board runs the repo's check and opens the pull request.", t.s("branch"), if crate::sync::rebase::by_rebase(t) { "to resolve a conflict, rebase your own branch onto the base branch; never merge the base branch in" } else { "you may bring the base branch into your own branch to resolve a conflict" })
     } else { String::new() };
     let lines: Vec<String> = vec![
         if planner { plan::planner_rule(t) } else { OWN_WORK_RULE.into() },
