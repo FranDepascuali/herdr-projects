@@ -40,8 +40,19 @@ pub fn signal(pid: i64, sig: i32) -> bool {
 pub fn running(pid: i64) -> bool {
     if let Some(a) = super::cli::fake().and_then(|f| f.alive(pid)) { return a; }
     if !crate::store::files::pid_alive(pid) { return false; }
-    !std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| s.rfind(')').map(|i| s[i + 2..].starts_with('Z'))).unwrap_or(false)
+    !zombie(pid)
 }
+#[cfg(target_os = "macos")]
+fn zombie(pid: i64) -> bool {
+    // macOS's kinfo_proc (648 bytes on 64-bit) holds kp_proc.p_stat at byte 36; SZOMB is 5. proc_pidinfo says nothing of a zombie.
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid as i32];
+    let mut buf = [0u8; 648];
+    let mut len = buf.len();
+    let r = unsafe { libc::sysctl(mib.as_mut_ptr(), 4, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
+    r == 0 && len == buf.len() && buf[36] as u32 == libc::SZOMB
+}
+#[cfg(not(target_os = "macos"))]
+fn zombie(pid: i64) -> bool { std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| s.rfind(')').map(|i| s[i + 2..].starts_with('Z'))).unwrap_or(false) }
 /// A process's command line, where the system tells (`ps`).
 pub fn command(pid: i64) -> Option<String> {
     if let Some(c) = super::cli::fake().and_then(|f| f.command(pid)) { return Some(c); }

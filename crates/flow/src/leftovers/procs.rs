@@ -44,6 +44,12 @@ fn running_from(dir: &Path) -> Vec<i32> {
     }
     out
 }
+/// The folder a process runs in, where the system tells.
+pub fn cwd_of(pid: i32) -> Option<PathBuf> {
+    if cfg!(target_os = "linux") { return std::fs::read_link(format!("/proc/{pid}/cwd")).ok(); }
+    let o = std::process::Command::new("lsof").args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).stderr(std::process::Stdio::null()).output().ok()?;
+    String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.strip_prefix('n').map(PathBuf::from))
+}
 /// What runs from the folder now, this process and the ones it runs under left out.
 pub fn in_folder(dir: &Path) -> Vec<i32> {
     let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
