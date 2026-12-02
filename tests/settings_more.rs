@@ -130,5 +130,5 @@ fn merge_closes_is_one_tasks_own_list_of_issue_numbers_shown_by_show() {
     // the list of every task's settings leaves it out, and its last line says it is there
     let shown = show_text(&you());
     assert!(!has(&shown, r"\n[ *] merge\.closes"), "{shown}");
-    assert!(shown.ends_with("\n\nSet on one task only: merge.closes (add … --merge.closes, show <id>)"), "{shown}");
+    assert!(shown.ends_with("\n\nSet on one task only: merge.closes, display.label, display.topic, display.top (add … --merge.closes --display.label --display.topic --display.top, show <id>)"), "{shown}");
 }
