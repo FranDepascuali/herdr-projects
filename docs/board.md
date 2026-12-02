@@ -626,7 +626,8 @@ It looks the same for a coordinator and for a task's agent, at every window widt
    the current step lit, and after it, dimmed, the kind of agent (`· Agent`, `· Reviewer`, `· Project coordinator`,
    `· Machine coordinator`), and the edge in the status colour of whoever it talks to ([colours](colours.md#the-box-says-who-you-type-to))
    ([machine and project coordinators](machine-and-project-coordinators.md#the-chat-box-names-who-it-talks-to)). One
-   that never ran invites a first message.
+   that never ran invites a first message. Where the edge is too narrow, the steps above the lit one go first (`… ›`),
+   then the kind, so the name of whoever you talk to stays as long as it fits.
    - One thing gets a greyed line of its own above the box: a default that changed while a coordinator runs, with the
      command that starts a new one on it.
 2. **One rounded box**, with room to breathe: an empty line under its top edge and over its bottom one, and two cells
