@@ -8,6 +8,7 @@ use sw::flow::sidebar::{sync_sidebar, tell_sidebar};
 use sw::herdr::Herdr;
 use sw::json::*;
 use sw::store::tasks::{update, Change};
+mod display;
 
 fn sync() { sync_sidebar(&sw::flow::live::board(true), None, sw::clock::now()); }
 fn label(w: &World, ws: &str) -> String { w.state().arr("workspaces").iter().find(|x| x.s("workspace_id") == ws).map(|x| x.t("label")).unwrap_or_default() }

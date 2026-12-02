@@ -81,6 +81,31 @@ when the row has no numbers.
   coordinator's pane or space is never a task's, whatever the task's old link says. After herdr restarts, the pane is
   the task's again once herdr shows the task's agent running in its new terminal.
 
+## A name of its own
+
+A long-lived task (a chat that runs for weeks as a sub-coordinator) can stand in the sidebar as the Coordinator does: a
+short name of its own on the space's first row, a word for its role under it, and its place right after the
+Coordinator's space. Three settings of the task's own say so:
+
+```
+herdr-projects set display.label "🏁 Onboarding" --task WRK-1
+herdr-projects set display.topic "Sub-coordinator" --task WRK-1
+herdr-projects set display.top true --task WRK-1
+```
+
+- **`display.label`** names the task's space, in place of its number and title.
+- **`display.topic`** is the title of the task's pane, in place of its number and title. Herdr's Auto Title plugin shows
+  a pane's title as its space's `topic` (`["$topic"]` in your sidebar rows), and the board also reports it as the
+  space's `topic` itself, so it shows without that plugin too.
+- **`display.top`** keeps the space right after the Coordinator's space (at the very top when it has none). Several
+  such tasks stand there by repo and number. The board puts them there when the space opens and looks again every few
+  seconds, so a space moved away by hand or pushed down by a new one goes back.
+
+The board writes the name and topic on every change, as it writes a task's number and title: a name given by hand in
+Herdr (`workspace rename`, a reported `topic`) does not hold, so set it here. Unset (`herdr-projects unset
+display.label --task WRK-1`) or `none` gives back the number and title, and the board takes its own `topic` off. The task's row
+on the board keeps its number and title.
+
 ## With and without the plugin's sidebar rows
 
 Herdr's default sidebar shows a space's name, the tab's name and the agent's shown name, and no custom value. So:

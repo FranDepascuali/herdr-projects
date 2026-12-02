@@ -50,6 +50,20 @@ impl Fake for FakeHerdr {
     fn alive(&self, pid: i64) -> Option<bool> { [2, 3, 6].contains(&pid).then(|| !self.st.borrow().arr("killed").contains(&json!(pid))) }
     /// The herdr program cannot be found from here (`noProgram`): run where it is not on PATH nor anywhere usual.
     fn found(&self) -> bool { !self.st.borrow().b("noProgram") }
+    /// The socket's own requests, each noted (`asked`). `workspace.move_block` moves the spaces named, in that order,
+    /// before another (or to the end), as herdr 0.9.5 does.
+    fn ask(&self, method: &str, params: &Value) -> Result<Value, sw::herdr::cli::HerdrError> {
+        let mut st = self.st.borrow_mut();
+        arr(&mut st, "asked").push(json!({ "method": method, "params": params }));
+        if method != "workspace.move_block" { return Err(sw::herdr::cli::HerdrError { code: "no_server".into(), message: "no herdr".into() }); }
+        let ids: Vec<String> = params.arr("workspace_ids").iter().map(text).collect();
+        let all = arr(&mut st, "workspaces");
+        let block: Vec<Value> = ids.iter().filter_map(|id| all.iter().find(|w| w.s("workspace_id") == id).cloned()).collect();
+        all.retain(|w| !ids.contains(&w.t("workspace_id")));
+        let at = all.iter().position(|w| w.at("workspace_id") == params.at("before_workspace_id")).unwrap_or(all.len());
+        for (i, w) in block.into_iter().enumerate() { all.insert(at + i, w); }
+        Ok(json!({ "type": "ok" }))
+    }
 }
 impl FakeHerdr {
     pub fn ws_out(st: &Value, w: &Value) -> Value {

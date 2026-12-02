@@ -6,6 +6,7 @@
 //! task comes to wait for you, goes wrong, is taken up again or ends (`tell_sidebar`). Written again only when a word
 //! changed; taken off again when the task is archived or removed while its pane lives on. Never into a pane or space
 //! that is no longer the task's (herdr hands their ids out again), nor ever into a coordinator's.
+use super::display;
 use super::live::{owns_pane, saved};
 use super::sidebar_entry::{entry_of, reviewer_entry, task_name, Entry};
 use super::task::is_agent_task;
@@ -34,18 +35,23 @@ type Write = (String, Value, Box<dyn Fn() -> bool>);
 fn wanted(t: &Obj, now: i64) -> Vec<Write> {
     let socket = t.at("link").t("socket");
     let api = Herdr::new(Some(socket.clone()));
-    let e = entry_of(t, "", now);
+    let mut e = entry_of(t, "", now);
+    let topic = display::topic(t);
+    if let Some(tp) = &topic { e.name = tp.clone(); }
     let mut out: Vec<Write> = vec![];
     let pane = t.at("link").t("pane");
     { let (api, e2, p) = (api.clone(), e.clone(), pane.clone()); out.push((format!("e|{socket}|{pane}"), json!(e), Box::new(move || api.metadata(&p, &pane_args(&e2, &e2.name)).is_some()))); }
     let rv = t.at("link").at("reviewer").t("pane");
-    if !rv.is_empty() { let r = reviewer_entry(t, now); let (api, name) = (api.clone(), e.name.clone()); let rv2 = rv.clone(); let r2 = r.clone(); out.push((format!("e|{socket}|{rv}"), json!(r), Box::new(move || api.metadata(&rv2, &pane_args(&r2, &name)).is_some()))); }
+    if !rv.is_empty() { let mut r = reviewer_entry(t, now); r.name = e.name.clone(); let (api, name) = (api.clone(), e.name.clone()); let rv2 = rv.clone(); let r2 = r.clone(); out.push((format!("e|{socket}|{rv}"), json!(r), Box::new(move || api.metadata(&rv2, &pane_args(&r2, &name)).is_some()))); }
     // The task's space: its name is the task's number and title, and under it the row's numbers. One writer. Only
     // while its pane is in it: a space removed by hand leaves its id to the next one herdr opens.
     let pane_ws = t.at("live").at("pane").at("workspace_id");
     let ws = if t.at("link").b("ownsWorkspace") && (pane_ws.is_null() || pane_ws == t.at("link").at("workspace")) { t.at("link").t("workspace") } else { String::new() };
     if !ws.is_empty() {
-        { let (api, ws2, name) = (api.clone(), ws.clone(), e.name.clone()); out.push((format!("n|{socket}|{ws}"), json!(e.name), Box::new(move || api.call(args(&["workspace", "rename", &ws2, &name])).is_ok()))); }
+        let label = space_label(t);
+        { let (api, ws2, name) = (api.clone(), ws.clone(), label.clone()); out.push((format!("n|{socket}|{ws}"), json!(label), Box::new(move || api.call(args(&["workspace", "rename", &ws2, &name])).is_ok()))); }
+        // herdr keeps one `topic` a space, whoever reports it: the board's own, where the task has one.
+        if let Some(tp) = topic { let (api, ws2) = (api.clone(), ws.clone()); out.push((format!("t|{socket}|{ws}"), json!(tp), Box::new(move || api.call(args(&["workspace", "report-metadata", &ws2, "--source", SOURCE, "--token", &format!("topic={tp}")])).is_ok()))); }
         let (api, ws2, line, prog) = (api.clone(), ws.clone(), e.line.clone(), e.progress.clone());
         out.push((format!("w|{socket}|{ws}"), json!([e.line, e.progress]), Box::new(move || { let mut a = args(&["workspace", "report-metadata", &ws2, "--source", SOURCE]); a.extend(token("summary", &line)); a.extend(token("progress", &prog)); api.call(a).is_ok() })));
     }
@@ -57,8 +63,9 @@ fn coordinators(socket: &str) -> std::collections::HashSet<String> {
 }
 /// Where a write goes: the pane or space its key names.
 fn target(key: &str) -> &str { key.splitn(3, '|').nth(2).unwrap_or("") }
-/// What was written, by where: `e` a task's pane, `n` its space's name, `w` its space's tokens, `c` the Coordinator's pane.
-fn read() -> Obj { read_obj(&sidebar_file()).unwrap_or_default().into_iter().filter(|(k, _)| ["e|", "n|", "w|", "c|"].iter().any(|p| k.starts_with(p))).collect() }
+/// What was written, by where: `e` a task's pane, `n` its space's name, `w` its space's tokens, `t` its space's topic,
+/// `c` the Coordinator's pane.
+fn read() -> Obj { read_obj(&sidebar_file()).unwrap_or_default().into_iter().filter(|(k, _)| ["e|", "n|", "w|", "t|", "c|"].iter().any(|p| k.starts_with(p))).collect() }
 /// Writes what changed, and remembers what herdr took.
 fn write(list: &[Write], seen: &mut Obj) -> bool {
     let mut changed = false;
@@ -137,14 +144,16 @@ pub fn sync_sidebar(tasks: &[Obj], socket: Option<&str>, now: i64) {
             if theirs.contains(parts[2]) { seen.shift_remove(&key); changed = true; continue; }
             if parts[0] == "e" { api.metadata(parts[2], &clear_args()); }
             if parts[0] == "w" { let _ = api.call(args(&["workspace", "report-metadata", parts[2], "--source", SOURCE, "--clear-token", "summary", "--clear-token", "progress"])); }
+            if parts[0] == "t" { let _ = api.call(args(&["workspace", "report-metadata", parts[2], "--source", SOURCE, "--clear-token", "topic"])); }
             seen.shift_remove(&key);
             changed = true;
         }
     }
     if changed { let _ = write_json(&sidebar_file(), &Value::Object(seen)); }
+    if !down && tasks.iter().any(display::on_top) && due(&format!("sidebar-top-{}", session_name(&socket)), 5000) { display::keep_on_top(&socket, tasks); }
 }
-/// The name a task's space is opened under: what its row starts with.
-pub fn space_label(t: &Obj) -> String { task_name(t) }
+/// The name a task's space is opened under: what its row starts with, or the name `display.label` gives it.
+pub fn space_label(t: &Obj) -> String { display::label(t).unwrap_or_else(|| task_name(t)) }
 /// The same for a pane that is no task's: the Coordinator's. `have`: herdr's own reading of the pane.
 pub fn tell_pane(socket: &str, pane: &str, entry: &Entry, have: &Value) {
     let mut seen = read();

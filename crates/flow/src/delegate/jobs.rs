@@ -211,6 +211,7 @@ fn restart_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         }
         let p = pane.clone().unwrap();
         t = g.set(|t| { let owns = !t.b("attemptOf"); link_pane(t, &p, "", owns); })?;
+        if flow::display::on_top(&t) { flow::display::keep_on_top(t.at("link").s("socket"), &crate::store::tasks::list(Default::default())); }
     }
     t = agent_now(g, t)?;
     // A start that was asked for and never got as far as its agent (its setup failed): this is that start.
