@@ -35,9 +35,10 @@ pub fn world_with(o: Opts) -> World {
     sw::clock::set(None);
     sw::board::key_style::system_is(Some(false)); // `auto` names keys as on a PC, whatever system runs the test
     let name = format!("sw-test-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-    // macOS refuses a Unix socket path of 104 bytes or more (SUN_LEN): a long TMPDIR leaves no room for herdr.sock.
+    // macOS refuses a Unix socket path of 104 bytes or more (SUN_LEN): a long TMPDIR leaves no room for the sockets a
+    // test binds in its world (herdr.sock, events-1.sock, sessions/two/herdr.sock).
     let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-    let root = if tmp.join(&name).join("herdr.sock").as_os_str().len() < 104 { tmp } else { PathBuf::from("/tmp") };
+    let root = if tmp.join(&name).join("sessions/two/herdr.sock").as_os_str().len() < 104 { tmp } else { PathBuf::from("/tmp") };
     let base = root.join(name);
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("home")).unwrap();
