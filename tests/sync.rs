@@ -10,6 +10,8 @@ use std::path::Path;
 use sw::actions::{filing, finish_line, talk};
 use sw::json::*;
 
+/// Files the worktree pins (skip-worktree, assume-unchanged) through the update.
+mod pins;
 /// The branch kept current by rebase instead (`merge.sync rebase`).
 mod rebase;
 

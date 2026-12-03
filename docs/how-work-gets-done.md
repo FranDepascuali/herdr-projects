@@ -31,6 +31,12 @@ All of this runs with the board open or closed.
   last gave is used. The task keeps up with that branch, its pull request merges into it (`gh pr create --base develop`),
   a pull request the agent opened itself is taken on only while it merges into it, and `merge.checks` reads the checks of
   a pull request into it.
+- **The base follows `workspace.from` as it is now**, not only as it was at the start. Set on a task that already runs
+  (`herdr-projects set workspace.from develop --task <id>`), the task keeps up with develop from then on: its next update
+  (before review, while it waits, after your yes, or when it is delegated again) rebases only its own commits onto
+  develop (`git rebase --onto`), so none of main's commits come along, and its pull request goes into develop. A rebase
+  that conflicts goes to the agent with that same command. With no branch named, the branch its pull request merges
+  into on GitHub is kept, never main.
 - **A named branch with `merge.pr` off** (a host with no GitHub, so no `gh`) lands there with no pull request, also when
   it is origin's main branch, so one repo can take tasks on several feature branches at once. The commit is built from
   the one that was reviewed, as `merge.method` says (squash: one commit on top of the branch; merge: a merge commit of

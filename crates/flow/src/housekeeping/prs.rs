@@ -17,7 +17,7 @@ pub fn poll_prs() {
     for first in list(ListOpts::default()) {
         if !first.b("pr") || first.b("prMerged") || runner_alive(&first) || (first.s("stage") == "working" && !first.b("autoMerge")) || needs_login(&first) { continue; }
         // Its checks as the token can read them (land/readable.rs): a fine-grained token cannot read GitHub's list.
-        match readable::pr_view(&folder_of(first.s("id")), first.s("pr"), "state,reviewDecision,author,comments,reviews,headRefOid,mergeCommit") {
+        match readable::pr_view(&folder_of(first.s("id")), first.s("pr"), "state,reviewDecision,author,comments,reviews,headRefOid,mergeCommit,baseRefName") {
             Ok(r) => poll_one(first.s("id"), first.s("pr"), &r.view, r.via()),
             Err(said) => unread(first.s("id"), &said),
         }
@@ -83,13 +83,17 @@ fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
             then = Then::Closed;
             return Ok(Change::Write);
         }
-        if j.s("state") != "OPEN" || (t.s("stage") == "working" && !t.b("autoMerge")) || needs_login(t) { return Ok(Change::Keep); }
+        // The branch it merges into: what the task keeps up with when no workspace.from names one (sync/base.rs).
+        let into = j.t("baseRefName");
+        let based = j.s("state") == "OPEN" && !into.is_empty() && t.s("prBase") != into;
+        if based { t.put("prBase", into); }
+        if j.s("state") != "OPEN" || (t.s("stage") == "working" && !t.b("autoMerge")) || needs_login(t) { return Ok(if based { Change::Write } else { Change::Keep }); }
         if !checks.is_empty() { t.put("prChecksSeen", true); } // this pull request has checks: a later empty list is not "none"
         // A remembered merge is for the commit that was reviewed. The pull request has moved on (someone pushed to it):
         // the approval is withdrawn, and nothing merges until that has been checked and reviewed here.
         let reviewed = if t.at("mergeIntent").b("verifiedHead") { t.at("mergeIntent").t("verifiedHead") } else { t.t("prHead") };
         if t.b("autoMerge") && !reviewed.is_empty() && !head.is_empty() && head != reviewed {
-            if reviewed == late_for { return Ok(Change::Keep); } // GitHub has not caught up with the board's own push yet: next poll
+            if reviewed == late_for { return Ok(if based { Change::Write } else { Change::Keep }); } // GitHub has not caught up with the board's own push yet: next poll
             legacy = !t.b("autoMergeLocal");
             t.put("autoMerge", false); t.put("autoMergeLocal", false); t.put("stage", "approval"); t.put("mergeFailed", true); t.put("mergeIntent", Value::Null); t.put("requireApproval", true);
             t.put("msg", "Pull request has commits that were not reviewed");
@@ -100,7 +104,7 @@ fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
             then = Then::Unreviewed;
             return Ok(Change::Write);
         }
-        if t.b("prHead") && head != t.s("prHead") { return Ok(Change::Keep); } // stale or unknown-head CI cannot resolve a pushed repair
+        if t.b("prHead") && head != t.s("prHead") { return Ok(if based { Change::Write } else { Change::Keep }); } // stale or unknown-head CI cannot resolve a pushed repair
         // Only what the human wrote on it wakes the agent: the comments of the logged-in GitHub user, never anyone
         // else's (other people, review bots) and never the board's own review comments, which that same user posts.
         let human = { let u = gh_user(&root); if u.is_empty() { j.at("author").t("login") } else { u } };

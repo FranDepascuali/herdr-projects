@@ -197,7 +197,7 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
                 // The issues whose `Closes #N` lines the board writes on it (`merge.closes`, land/closes.rs).
                 let mut on_pr: Vec<u64> = vec![];
                 // It merges into the branch the task keeps up with: the one it started from at the remote.
-                let onto = t.s("from").starts_with("origin/").then(|| sync::main_branch(&root, &t));
+                let onto = sync::base::base_of(&t).0.starts_with("origin/").then(|| sync::main_branch(&root, &t));
                 let named = sync::named_base(&root, &t).is_some();
                 // Started from a named branch, the agent's own pull request is looked for first: GitHub would take a
                 // second one of the branch into another base.
@@ -214,13 +214,15 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
                     if !url.is_empty() { on_pr = lines; }
                     if url.is_empty() && own.is_none() { return Err(crate::err::Error::new(format!("pr:{}", [r.stdout.trim(), r.stderr.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")))); }
                 }
+                let mut into = onto.clone().unwrap_or_default();
                 if let Some(p) = own {
                     if let Some(why) = onto.as_deref().and_then(|b| already::wrong_base(&p, b)) { return Err(crate::err::Error::new(format!("prbase:{why}"))); }
+                    if !p.base.is_empty() { into = p.base.clone(); }
                     // It gets the `Closes #N` lines it lacks; failing that, they are tried again before the merge.
                     on_pr = crate::land::closes::onto_pr(&t, &p.url, tp).unwrap_or_default();
                     url = p.url;
                 }
-                g.set(|t| { t.put("pr", url.clone()); t.put("prSeen", ""); t.put("prState", "waiting"); t.put("closesOnPr", json!(on_pr)); })?;
+                g.set(|t| { t.put("pr", url.clone()); t.put("prSeen", ""); t.put("prState", "waiting"); t.put("closesOnPr", json!(on_pr)); if !into.is_empty() { t.put("prBase", into.clone()); } })?;
             }
             Ok(Some(url))
         })();

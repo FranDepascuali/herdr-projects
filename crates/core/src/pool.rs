@@ -5,4 +5,4 @@
 pub mod dirs;
 pub mod pins;
 pub use dirs::{dirs_in, expand, held, in_any_pool, is_slot, numbers, of_repo, of_task, real, said, unusable, FULL, POOL};
-pub use pins::{pinned, switch_keeping};
+pub use pins::{keeping, pinned, switch_keeping};
