@@ -4,6 +4,7 @@
 //! later rounds of the task too, until you step in. A reviewer that reviewed and found faults is never replaced. One
 //! whose model was refused reviews again first on its program's own default model (docs/models.md).
 use super::hand_over::usable;
+use crate::agents::accounts::back_from;
 use crate::agents::installed::installed;
 use crate::agents::model_refused;
 use crate::err::Res;
@@ -12,10 +13,11 @@ use crate::runner::Guard;
 use crate::store::handovers::{handover_line, log_handover, next_fallback, nobody_left, why_of};
 use crate::store::settings::values::{agent_of, list_of};
 
-/// Who reviews now: the one that took over earlier on this task, else `reviewer.agent`; and where that program is not
+/// Who reviews now: the one that took over earlier on this task (one on another account only until the allowance of
+/// the one before it is back), else `reviewer.agent`; and where that program is not
 /// installed here, the first on the list that is. (agent, stand_in): `stand_in` names the program that is missing.
 pub fn reviewer_now(t: &Obj, ch: &Obj) -> (String, String) {
-    let said = if t.b("reviewerOn") { t.t("reviewerOn") } else { ch.t("reviewer.agent") };
+    let said = if t.b("reviewerOn") && back_from(t, "reviewer", t.s("reviewerOn")).is_none() { t.t("reviewerOn") } else { ch.t("reviewer.agent") };
     let k = agent_of(&said).kind;
     if installed(&k) { return (said, String::new()); }
     let (next, _) = next_fallback(&list_of(ch.at("reviewer.fallback")), &said, &[], |a| usable(a, ch.s("reviewer.access")));

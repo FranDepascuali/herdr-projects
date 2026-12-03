@@ -146,7 +146,7 @@ fn values_a_switch_a_choice_a_time_with_its_unit_an_agent_with_its_model_and_the
     refused(set_value("mergeby", &json!("itself"), &you()), r#"Unknown setting "mergeby"\. Did you mean merge\.by\?"#);
     refused(set_value("gate", &json!("minor"), &you()), r#"Unknown setting "gate""#); refused(set_value("rounds", &json!("2"), &you()), r"Did you mean review\.rounds\?");
     // an agent: the model travels with the program, and effort and access are checked against it
-    assert_eq!(set_value("worker.agent", &json!("Codex/gpt-5.5"), &you()).unwrap().value, json!("codex/gpt-5.5")); assert_eq!(agent_of("codex/gpt-5.5"), AgentName { kind: "codex".into(), model: "gpt-5.5".into() });
+    assert_eq!(set_value("worker.agent", &json!("Codex/gpt-5.5"), &you()).unwrap().value, json!("codex/gpt-5.5")); assert_eq!(agent_of("codex/gpt-5.5"), AgentName { kind: "codex".into(), model: "gpt-5.5".into(), account: String::new() });
     refused(set_value("worker.agent", &json!("gpt"), &you()), r#"no agent program "gpt"\. It must be claude, codex, pi, agy, .*, qwen\."#);
     refused(set_value("worker.effort", &json!("minimal"), &you()), r#"worker\.effort: codex has no effort "minimal": it takes low, medium, high, xhigh, max, ultra"#);
     assert_eq!(set_value("worker.effort", &json!("xhigh"), &you()).unwrap().value, json!("xhigh")); assert_eq!(set_value("worker.access", &json!("ask"), &you()).unwrap().value, json!("ask"));

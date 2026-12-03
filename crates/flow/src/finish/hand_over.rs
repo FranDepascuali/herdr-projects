@@ -2,9 +2,10 @@
 //! one on the list takes the task over in the same worktree and the same pane, with the task, what was done so far and
 //! the open findings. Nobody extra runs until then. With the list used up nothing happens here, and the task waits for
 //! you as it did before there was a list.
+use crate::agents::accounts;
 use crate::agents::installed::installed;
 use crate::clock::now;
-use crate::delegate::{first_prompt, start_agent};
+use crate::delegate::{first_prompt, resumable, start_agent};
 use crate::err::Res;
 use crate::flow;
 use crate::gate;
@@ -13,6 +14,7 @@ use crate::runner::{is_aborted, Guard};
 use crate::store::handovers::{handover_line, log_handover, next_fallback, nobody_left, on_now};
 use crate::store::repos::{cwd_of, git_out};
 use crate::store::settings::lookup::work;
+use crate::store::settings::agent_name::who_of;
 use crate::store::settings::values::{agent_of, list_of};
 use crate::store::tasks::{one_line, Task};
 
@@ -54,6 +56,12 @@ pub fn handover_prompt(t: &Task, from: &str, why: &str, findings: &str) -> Strin
         "Finish the task as its rules say.".into(),
     ].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
+/// For the same program on another account, which goes on in the same conversation: that it does, and what is open.
+fn resume_prompt(t: &Task, from: &str, why: &str, findings: &str) -> String {
+    let said = format!("Your work was stopped because {from} could not go on: {why}. It goes on now on another account, in this same conversation. Continue where you left off; do not start over.");
+    let open = if findings.is_empty() { open_findings(t) } else { findings.to_string() };
+    flow::send::with_tail(t, &[said, open].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n"))
+}
 /// What a hand-over changes on the task, put back whole when the next agent cannot be started.
 const KEPT: [&str; 23] = ["agent", "app", "on", "tried", "session", "transcript", "handled", "agentVersion", "hooked", "model", "usage", "failure", "waiting", "cutRetry", "checkFails", "reviewRounds", "kind", "watch", "review", "mergeIntent", "requireApproval", "fallbacks", "handovers"];
 /// Hand the task to the next agent on `worker.fallback`, read now. `why`: why the one on it cannot go on, in plain
@@ -86,13 +94,18 @@ pub fn hand_over_to(id: &str, g: &mut Guard, why: &str, findings: &str, first: O
         if api.agent_get(&pane).ok().flatten().is_some() && !api.pane_quit(&pane, 6000) { note(g, format!("worker.fallback: nobody took over, {} could not be ended", agent_of(&from).kind))?; return Ok(false); }
         let before: Obj = KEPT.iter().map(|k| (k.to_string(), t.at(k).clone())).collect();
         let k = agent_of(&next).kind;
+        let (a, b) = (agent_of(&from), agent_of(&next));
+        let resume = (a.kind == b.kind && a.account != b.account && resumable(&t)).then(|| t.t("session"));
         let mut entry = Value::Null;
         t = g.set(|t| {
             entry = log_handover(t, "worker", &from, &next, why);
             t.put("on", next.clone()); t.put("tried", tried.clone()); t.put("agent", k.clone()); t.put("app", k.clone());
-            t.put("session", Value::Null); t.put("transcript", Value::Null);
-            let h = t.obj_mut("handled"); h.put("msg", Value::Null); h.put("pos", 0);
-            t.put("model", Value::Null); t.put("usage", Value::Null);
+            if resume.is_none() {
+                t.put("session", Value::Null); t.put("transcript", Value::Null);
+                let h = t.obj_mut("handled"); h.put("msg", Value::Null); h.put("pos", 0);
+                t.put("usage", Value::Null);
+            }
+            t.put("model", Value::Null);
             // The work goes on under a new agent: what the one before it used up is not counted against this one.
             for x in ["failure", "waiting", "cutRetry", "watch"] { t.put(x, Value::Null); }
             t.put("checkFails", 0); t.put("reviewRounds", 0); t.del("kind");
@@ -101,8 +114,10 @@ pub fn hand_over_to(id: &str, g: &mut Guard, why: &str, findings: &str, first: O
             t.obj_mut("fallbacks").del("worker");
         })?;
         let shown_from = if agent_of(&from).kind == k { from.clone() } else { agent_of(&from).kind };
-        if let Err(e) = start_agent(id, g, &handover_prompt(&t, &shown_from, why, findings), None) {
+        let prompt = if resume.is_some() { resume_prompt(&t, &who_of(&from), why, findings) } else { handover_prompt(&t, &shown_from, why, findings) };
+        if let Err(e) = start_agent(id, g, &prompt, resume.as_deref()) {
             if is_aborted(&e) { return Err(e); }
+            if !b.account.is_empty() { let _ = api.pane_run(&pane, &format!(" unset {}", accounts::ENV)); }
             // It could not be started: the task is the one before it's again, and the next on the list is asked.
             skipped.push(format!("{next} could not be started ({})", one_line(&e.msg, 120)));
             t = g.set(|t| { for (k, v) in before { t.insert(k, v); } })?;

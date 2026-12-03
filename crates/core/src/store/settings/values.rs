@@ -1,15 +1,16 @@
 //! What a setting's value may be: a typed or hand-written value is checked against its entry in settings_list.rs and
 //! comes back as the board keeps it, or is refused with the nearest right one as a hint.
 use crate::agents::efforts::{why_not as why_not_effort, Ask};
-use crate::agents::kinds::{kind, kind_named, KIND_NAMES};
-use crate::agents::roles::refusal;
+use crate::agents::kinds::{kind, KIND_NAMES};
 use crate::err::{Error, Res};
 use crate::json::*;
 use crate::store::attempts::{MAX_ATTEMPTS, TOO_MANY};
 use crate::store::settings_list::{entry_of, names, Entry, Ty};
 
 pub const NONE: &str = "none";
-fn refuse<T>(msg: String) -> Res<T> { Err(Error::refused(msg)) }
+pub(super) fn refuse<T>(msg: String) -> Res<T> { Err(Error::refused(msg)) }
+pub use super::agent_name::{agent_of, AgentName};
+use super::agent_name::check_agent;
 /// How many edits make one word another.
 pub fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -30,7 +31,7 @@ pub fn nearest(word: &str, list: &[&str]) -> Option<String> {
     }
     best.filter(|_| score <= 3.max(w.chars().count().div_ceil(2))).map(String::from)
 }
-fn hint(word: &str, list: &[&str]) -> String { nearest(word, list).map(|n| format!(" Did you mean {n}?")).unwrap_or_default() }
+pub(super) fn hint(word: &str, list: &[&str]) -> String { nearest(word, list).map(|n| format!(" Did you mean {n}?")).unwrap_or_default() }
 /// The entry of a name, or a refusal that names the nearest one.
 pub fn known(name: &str) -> Res<&'static Entry> {
     match entry_of(name) { Some(e) => Ok(e), None => refuse(format!("Unknown setting \"{name}\".{} `herdr-projects show` lists them all.", hint(name, &names()))) }
@@ -84,14 +85,6 @@ fn tokens_meant(w: &str) -> String {
     if n >= 1.0 { tokens_say(n) } else { String::new() }
 }
 
-// ---- an agent: a program, and the model that travels with it ------------------------------------------------------------
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AgentName { pub kind: String, pub model: String }
-/// "codex/gpt-5.5" -> codex and gpt-5.5; "none" -> no kind.
-pub fn agent_of(value: &str) -> AgentName {
-    if value.is_empty() || value == NONE { return AgentName::default(); }
-    match value.split_once('/') { Some((k, m)) => AgentName { kind: k.into(), model: m.into() }, None => AgentName { kind: value.into(), model: String::new() } }
-}
 /// An effort or an access is right or wrong for one program (an effort: for its model too): "" when it fits, else
 /// why not. `ask`: a value being set, for which the program may be asked its levels; a value read is checked against
 /// the levels it said last (agents/efforts.rs), so reading never waits for a program.
@@ -107,26 +100,7 @@ pub fn fits(name: &str, value: &str, agent: &str, ask: bool) -> String {
     String::new()
 }
 
-fn word(v: &Value) -> String { text(v).trim().to_string() }
-fn check_agent(e: &Entry, v: &Value) -> Res<Value> {
-    let w = word(v);
-    let n = agent_of(if w.to_lowercase() == NONE { NONE } else { &w });
-    if n.kind.is_empty() {
-        if e.none && w.to_lowercase() == NONE { return Ok(json!(NONE)); }
-        return refuse(format!("{} must be {}{}, with an optional model after a slash.", e.name, KIND_NAMES.join(", "), if e.none { " or none" } else { "" }));
-    }
-    let Some(k) = kind_named(&n.kind).map(|a| a.name.to_string()) else {
-        let k = n.kind.to_lowercase();
-        return refuse(format!("{}: no agent program \"{}\". It must be {}{}.{}", e.name, n.kind, KIND_NAMES.join(", "), if e.none { " or none" } else { "" }, hint(&k, &KIND_NAMES)));
-    };
-    if w.contains('/') {
-        // A model with its parameters in brackets (cursor: `claude-opus-4-8[effort=high]`), or its provider after an @.
-        let ok = n.model.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) && n.model.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@[]-=,".contains(c));
-        if !ok { return refuse(format!("{}: \"{}\" is not a model name.", e.name, n.model)); }
-    }
-    if let Some(why) = refusal(&e.name, &k, !n.model.is_empty()) { return refuse(why); }
-    Ok(json!(if n.model.is_empty() { k } else { format!("{k}/{}", n.model) }))
-}
+pub(super) fn word(v: &Value) -> String { text(v).trim().to_string() }
 fn split_words(s: &str) -> Vec<String> { s.split(|c: char| c.is_whitespace() || c == ',').filter(|x| !x.is_empty()).map(String::from).collect() }
 fn items_of(v: &Value) -> Option<Vec<String>> {
     match v {

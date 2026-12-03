@@ -17,6 +17,37 @@ herdr-projects set worker.fallback none --task 12                    not for thi
 herdr-projects delegate 12 --worker.fallback pi --reviewer.fallback claude
 ```
 
+## Claude on another account
+
+An entry can name the account the agent runs on: `claude@personal`, or with a model, `claude@personal/claude-opus-5-5`.
+It is the same `claude` program, started with `CLAUDE_WORK_ACCOUNT=personal` in its environment. Only `claude` takes an
+account, and only in `worker.fallback` and `reviewer.fallback`.
+
+```
+herdr-projects set worker.fallback claude@personal
+herdr-projects set reviewer.fallback claude@personal
+```
+
+What reads the variable is a launcher in front of `claude` (a `claude` earlier on the PATH): it runs Claude on that
+account and keeps the same profile folder (`CLAUDE_CONFIG_DIR`), so the conversation and its history stay where they
+were. The board only sets the variable. Without such a launcher, `claude@personal` runs on the same account as `claude`.
+
+- **The working agent goes on in the same conversation.** When `claude` runs out and `claude@personal` takes over, the
+  board resumes the same session (`--resume`), in the same pane, on the model the role had (or the one the entry names).
+  It is told why it was stopped and to continue where it left off, with the open findings when there are any. The task
+  says `claude@personal took over from claude: out of allowance until 17:00`.
+- **A reviewer** on another account reviews in a tab of its own, with the variable in that tab's environment.
+- **Back to the work account.** The hand-over keeps when the allowance comes back, from the provider's words (`resets
+  5pm`, `resets Dec 6 at 2am`). From then on, a new start goes back to plain `claude`: the working agent when its program
+  is started again (in the same conversation: `claude took over from claude@personal: its allowance is back`), the
+  reviewer at its next round. One that runs on keeps running. Where the provider does not say when, it stays on the
+  other account until you step in or delegate again. New tasks always start on `worker.agent`.
+
+The launcher must hand Claude the other account as a token (`CLAUDE_CODE_OAUTH_TOKEN`, or by file descriptor with
+`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`). Resumed that way, a conversation that began on the work account goes on with
+no question (checked on Claude Code 2.1.335). A launcher that swaps the saved login of the profile instead can make
+Claude hold back the first message with "This session belongs to another account" and wait for a choice.
+
 ## When a task is handed over
 
 The working agent **cannot go on** in three cases:
@@ -118,7 +149,8 @@ not a hand-over: nothing says another program would do better.
 The reason is said from the provider's own words:
 
 - `out of allowance until 17:00`, where they say when it comes back (`resets 5pm`, `try again at 5:00 PM`,
-  `try again in 2 hours`), and `out of allowance` where they do not;
+  `try again in 2 hours`), `out of allowance until Dec 6 02:00` for a weekly limit (`resets Dec 6 at 2am`), and
+  `out of allowance` where they do not;
 - `logged out`, `gpt-6.1 can't be used with your ChatGPT sign-in`, `claude can't use the model claude-x`, `its provider
   is overloaded, still after 5 tries`;
 - `its work still failed review after 3 rounds`, `the check still failed after 4 tries`;
@@ -158,4 +190,5 @@ reason.
 - `crates/core/src/store/handovers.rs`: what is kept on the task, the next on the list, the words;
 - `crates/flow/src/finish/hand_over.rs`: the working agent's hand-over;
 - `crates/flow/src/finish/review_fallback.rs`: the reviewer's;
-- tests: `tests/fallback.rs`, `tests/fallback_more.rs` and `tests/fallback_settings.rs`.
+- `crates/core/src/agents/accounts.rs`: an agent on another account, and when it goes back;
+- tests: `tests/fallback.rs`, `tests/fallback_more.rs`, `tests/fallback_rest.rs` and `tests/fallback_settings.rs`.
