@@ -141,6 +141,8 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         })?;
         if copy { copy_includes(&root, Path::new(t.s("worktree")), &list_of(&setting("workspace.include", Some(&t)))); }
     }
+    // Its base moved since it last ran (workspace.from, sync/base.rs): the agent goes on from the new one.
+    t = crate::sync::base::follow(g, &t)?;
     // 2. The repo prepares itself: setup runs as a plain subprocess, before the agent starts.
     if t.b("fresh") {
         t = g.set(|t| t.put("fresh", false))?;

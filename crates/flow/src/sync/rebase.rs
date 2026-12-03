@@ -13,11 +13,13 @@ pub fn by_rebase(t: &Obj) -> bool { setting("merge.sync", Some(t)) == json!("reb
 fn in_progress(tree: &Path) -> bool {
     ["rebase-merge", "rebase-apply"].iter().any(|d| git_out(tree, &["rev-parse", "--git-path", d]).map(|p| tree.join(p).exists()).unwrap_or(true))
 }
-/// Rebase the commits of the task's branch that main lacks onto `r.target`. A user's rebase settings that would change
-/// what is replayed (autosquash, autostash, merges kept, other branches moved along) are switched off for it.
+/// Rebase the commits of the task's branch that main lacks onto `r.target`; when its base moved, only those after
+/// `r.upstream` (`--onto`, sync/base.rs). A user's rebase settings that would change what is replayed (autosquash,
+/// autostash, merges kept, other branches moved along) are switched off for it.
 pub fn rebase(tree: &Path, r: Synced) -> Synced {
     let before = r.before.clone();
-    let args = ["-c", "rebase.autoSquash=false", "-c", "rebase.autoStash=false", "-c", "rebase.rebaseMerges=false", "-c", "rebase.updateRefs=false", "rebase", &r.target];
+    let mut args = vec!["-c", "rebase.autoSquash=false", "-c", "rebase.autoStash=false", "-c", "rebase.rebaseMerges=false", "-c", "rebase.updateRefs=false", "rebase"];
+    if r.upstream.is_empty() { args.push(&r.target); } else { args.extend(["--onto", r.target.as_str(), r.upstream.as_str()]); }
     if let Err(e) = git_out(tree, &args) {
         let files = git_out(tree, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
         let _ = git_out(tree, &["rebase", "--abort"]);
@@ -25,6 +27,7 @@ pub fn rebase(tree: &Path, r: Synced) -> Synced {
         return Synced { status: "conflict", files, restored, out: e.msg, rebased: true, ..r };
     }
     let head = head_of(tree);
+    if head == before { return Synced { status: "current", head, rebased: true, ..r }; }
     let overlap = super::overlap(tree, &before, &head, &r.target);
     Synced { status: "merged", head, overlap, rebased: true, ..r }
 }

@@ -12,9 +12,11 @@ use crate::store::settings::lookup::setting;
 use crate::store::settings::values::command_of;
 use crate::store::tasks::{update_wait, Change};
 
+/// The rebase that brings the branch up to date: only its own commits, onto the new base, when its base moved.
+fn rebase_cmd(r: &Synced) -> String { if r.upstream.is_empty() { format!("git rebase {}", r.target) } else { format!("git rebase --onto {} {}", r.target, r.upstream) } }
 pub fn conflict_failure(t: &Obj, tree: &str, r: &Synced) -> Obj {
     let how = if r.rebased { "rebase" } else { "merge" };
-    let next = if r.rebased { format!("In {tree} on {}, rebase onto target commit {} ({}) (git rebase {1}), resolve each conflict and continue the rebase, then finish. Do not merge it in and do not push: the board checks and reviews the result again{} and pushes it. Never alter the human's checkout.", t.s("branch"), r.target, r.base, if t.b("mergeIntent") { ", retries the approved merge" } else { "" }) }
+    let next = if r.rebased { format!("In {tree} on {}, rebase onto target commit {} ({}) ({}), resolve each conflict and continue the rebase, then finish. Do not merge it in and do not push: the board checks and reviews the result again{} and pushes it. Never alter the human's checkout.", t.s("branch"), r.target, r.base, rebase_cmd(r), if t.b("mergeIntent") { ", retries the approved merge" } else { "" }) }
         else { format!("In {tree} on {}, merge target commit {} ({}), resolve and commit the conflicts, then finish. The board checks the result again (and reviews it again, unless a review already passed and the merge is all that changed){}. Never alter the human's checkout.", t.s("branch"), r.target, r.base, if t.b("mergeIntent") { " and retries the approved merge" } else { "" }) };
     obj(json!({ "stage": "merge", "phase": "sync", "target": r.target, "base": r.base, "agentCanFix": r.restored, "auth": false,
         "title": format!("{} {}", if r.files.is_empty() { "Could not update task from" } else if r.rebased { "Rebase conflict with" } else { "Merge conflict with" }, super::main_word(t)),
@@ -27,9 +29,9 @@ fn passed_before(t: &Obj) -> bool { passed_review(t).is_some() && !command_of(&s
 pub fn conflict_message(t: &Obj, tree: &str, r: &Synced) -> String {
     let files: Vec<String> = r.files.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).map(|f| format!("- {f}")).collect();
     if r.rebased {
-        return format!("Your branch {0} conflicts with {1}, so this is not done yet.\n\nConflicting files:\n{2}\n\nTarget commit: {3} ({1})\n\nIn your own worktree ({tree}), rebase {0} onto that commit (git rebase {3}), resolve each conflict as it comes (git add, then git rebase --continue), and finish again. Do not merge it in and do not push: the board pushes the rebased branch itself. The board's own rebase attempt was aborted, so your branch is as you left it. Do not touch the human's checkout.{4}",
+        return format!("Your branch {0} conflicts with {1}, so this is not done yet.\n\nConflicting files:\n{2}\n\nTarget commit: {3} ({1})\n\nIn your own worktree ({tree}), rebase {0} onto that commit ({5}), resolve each conflict as it comes (git add, then git rebase --continue), and finish again. Do not merge it in and do not push: the board pushes the rebased branch itself. The board's own rebase attempt was aborted, so your branch is as you left it. Do not touch the human's checkout.{4}",
             t.s("branch"), r.base, files.join("\n"), r.target,
-            if t.b("mergeIntent") { " The human already approved this merge: after your repair the board checks, reviews and merges it; do not push or merge it yourself." } else { "" });
+            if t.b("mergeIntent") { " The human already approved this merge: after your repair the board checks, reviews and merges it; do not push or merge it yourself." } else { "" }, rebase_cmd(r));
     }
     format!("Your branch {0} conflicts with {1}, so this is not done yet.\n\nConflicting files:\n{2}\n\nTarget commit: {3} ({1})\n\nIn your own worktree ({tree}), merge that commit into {0}, resolve the conflicts, commit, and finish again. The board's own merge attempt was rolled back, so your branch is as you left it. Do not touch the human's checkout.{4}{5}",
         t.s("branch"), r.base, files.join("\n"), r.target,

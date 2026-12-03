@@ -49,6 +49,9 @@ cannot be used is passed over and named. The task's branch is then checked out i
 version. After it, the slot's own change is carried onto the new commit's version with a three-way merge
 (`git merge-file`), and the file is marked skip-worktree again. Where the branch changed the very lines the slot pins,
 the slot's file is kept exactly as it was, and the task records the file (`pinsKept`).
+The same holds for the board's update of the task's branch (its merge or rebase of main), in a slot or in any worktree
+whose files are marked skip-worktree or assume-unchanged (a post-checkout hook shifting ports, say): each keeps its
+local change and its mark, and main's change to it is taken in.
 
 The agent is told which slot it works in, that the slot is used by other tasks after it, and to keep its installs,
 build output and pinned files as they are.

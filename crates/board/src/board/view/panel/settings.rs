@@ -36,7 +36,8 @@ pub fn settings(k: &mut Kit, c: &Ctx, r: &Obj) -> Drawn {
     if r.b("host") { row("Machine", vec![it(r.t("host"), &[])], true, true); }
     // Where the worktree is and its branch: on the whole task only, beside the list their lines are the settings'.
     row("Worktree", vec![it(if !tree.is_empty() { crate::pool::held(r).map(|(n, _)| format!("slot {n} · {tree}")).unwrap_or_else(|| format!("on · {tree}")) } else if !r.b("startedOnce") && snap.b("canWorktree") { "on".into() } else { "off".into() }, &[])], true, false);
-    if snap.b("branch") { row("Branch", vec![it(format!("{}{}", snap.s("branch"), if !tree.is_empty() && r.b("from") { format!("  (from {})", if r.s("from") == "HEAD" { "your checkout" } else { r.s("from") }) } else { String::new() }), &[])], true, false); }
+    let started = if r.b("host") { r.t("from") } else { crate::sync::base::base_of(r).0 };
+    if snap.b("branch") { row("Branch", vec![it(format!("{}{}", snap.s("branch"), if !tree.is_empty() && !started.is_empty() { format!("  (from {})", if started == "HEAD" { "your checkout" } else { &started }) } else { String::new() }), &[])], true, false); }
     // Each role reads the same way: program and version with its model, effort; fast, "asks first" and words of
     // your own only where they are so, or where somebody said otherwise.
     let role = |name: &str, kind: &str, version: &str| -> Vec<Option<(String, Vec<String>)>> {

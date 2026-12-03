@@ -11,6 +11,8 @@ use sw::json::*;
 use sw::store::settings::change::set_value;
 use sw::store::settings::lookup::Scope;
 
+/// Set after the start, or by its pull request: the base moves.
+mod moved;
 /// With no pull request: a push to that branch at origin.
 mod push;
 
@@ -24,8 +26,8 @@ pub fn they_push(w: &World, branch: &str, file: &str, body: &str) -> String {
     std::fs::write(other.join(file), body).unwrap(); git(&other, &["add", "-A"]); git(&other, &["commit", "-qm", &format!("{branch}: {file}")]); git(&other, &["push", "-q", "origin", branch]);
     git(&other, &["rev-parse", "HEAD"])
 }
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
-fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
+pub fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
+pub fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
 fn from(v: &str) { set_value("workspace.from", &json!(v), &Scope::you()).unwrap(); }
 fn started(w: &World, title: &str) -> Obj { w.script(json!({ "worker": [{ "status": "working" }] })); let id = w.add(title); delegate(&id); settle(&id) }
 fn refused(t: &Obj, words: &str) { assert_eq!((t.s("stage"), t.at("failure").s("title")), ("failed", "Could not start from that branch"), "{}", t.at("failure")); assert!(t.at("failure").s("detail").contains(words), "{}", t.at("failure")); assert!(!t.b("worktree")); }

@@ -3,6 +3,7 @@
 //! `merge.sync approve` only a test merge then, sync/probe.rs), and one last time after you approve (land/). The agent
 //! hears about it only when a real conflict exists. A merge attempt that fails is always rolled back, and the human's
 //! checkout is never touched. Under `merge.sync rebase` the branch is rebased onto main instead (sync/rebase.rs).
+pub mod base;
 pub mod conflict;
 pub mod conflict_log;
 pub mod merge_only;
@@ -20,9 +21,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 fn lines(text: &str) -> Vec<String> { text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
-/// The branch main lives on at the remote: what the worktree started from, else origin's default, else main.
+/// The branch main lives on at the remote: the task's base now (sync/base.rs), else origin's default, else main.
 pub fn main_branch(root: &Path, t: &Obj) -> String {
-    let from = t.s("from");
+    let from = base::base_of(t).0;
     if let Some(b) = from.strip_prefix("origin/") { if b != "HEAD" { return b.to_string(); } }
     default_branch(root)
 }
@@ -34,11 +35,12 @@ pub fn default_branch(root: &Path) -> String {
 }
 /// The branch a task started from by name (`workspace.from develop`) and lands on, when it is not origin's main.
 pub fn named_base(root: &Path, t: &Obj) -> Option<String> {
-    let b = t.s("from").strip_prefix("origin/").filter(|b| *b != "HEAD")?;
+    let from = base::base_of(t).0;
+    let b = from.strip_prefix("origin/").filter(|b| *b != "HEAD")?;
     (b != default_branch(root)).then(|| b.to_string())
 }
 /// The branch a task's start named (`fromNamed`), origin's main too.
-fn by_name(t: &Obj) -> Option<String> { t.s("from").strip_prefix("origin/").filter(|b| t.b("fromNamed") && *b != "HEAD").map(str::to_string) }
+fn by_name(t: &Obj) -> Option<String> { let (from, named) = base::base_of(t); from.strip_prefix("origin/").filter(|b| named && *b != "HEAD").map(str::to_string) }
 /// The branch a task with no pull request lands on by a push of its own (land/direct.rs): the one it started from by
 /// name, also when that is origin's main. Never the branch your checkout is on.
 pub fn pushed_to(root: &Path, t: &Obj) -> Option<String> { if t.b("pr") { None } else { named_base(root, t).or_else(|| by_name(t)) } }
@@ -64,7 +66,7 @@ pub fn resyncable(t: &Obj) -> bool { t.s("stage") == "approval" && !t.b("archive
 /// Where main is known to stand, without asking the remote: cheap enough for every housekeeping pass.
 pub fn known_target(t: &Obj, cache: &mut HashMap<String, String>) -> String {
     let root = folder_of(t.s("id"));
-    let key = format!("{}|{}", root.display(), t.s("from"));
+    let key = format!("{}|{}", root.display(), base::base_of(t).0);
     if let Some(v) = cache.get(&key) { return v.clone(); }
     let sha = if via_remote(&root, t) { git_out(&root, &["rev-parse", "--verify", &format!("refs/remotes/origin/{}", main_branch(&root, t))]).unwrap_or_default() }
         else { let h = head_of(&root); let h = if h.is_empty() { git_out(&root, &["rev-parse", "HEAD"]).unwrap_or_default() } else { h }; if h.is_empty() { String::new() } else { format!("{h} {}", branch_of(&root)) } };
@@ -96,7 +98,9 @@ fn remote_main(root: &Path, t: &Obj, tree: &Path) -> Result<(String, String), St
 }
 /// What a sync found: current, merged, conflict, skip or error (and clean, for a test merge), with what it looked at.
 #[derive(Clone, Debug, Default)]
-pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String, pub rebased: bool }
+/// `upstream`: where the task's own commits begin, when its base moved (sync/base.rs) and they go onto the new one;
+/// `moved`: that new base, as `from` and `fromNamed`, kept on the task once the branch is on it.
+pub struct Synced { pub status: &'static str, pub target: String, pub seen: String, pub base: String, pub onto: Option<String>, pub adopt: bool, pub head: String, pub before: String, pub overlap: Option<Vec<String>>, pub files: String, pub restored: bool, pub out: String, pub want: String, pub detail: String, pub rebased: bool, pub upstream: String, pub moved: Option<(String, bool)> }
 /// Fetch main and merge it into the task's branch. Every result that looked at main carries `seen`: where main stood in
 /// the form known_target gives it, for exactly the commit that was merged here.
 pub fn sync_main(t: &Task, tree: &str) -> Synced { look(t, tree, false) }
@@ -127,20 +131,29 @@ fn look(t: &Task, tree: &str, test: bool) -> Synced {
     let seen = match &onto { None => target.clone(), Some(o) => format!("{target} {o}") };
     let tip = if test && !t.s("branch").is_empty() { format!("refs/heads/{}", t.s("branch")) } else { "HEAD".into() };
     let before = if test { git_out(tree, &["rev-parse", "--verify", "-q", &tip]).unwrap_or_default() } else { head_of(tree) };
-    let r = Synced { target: target.clone(), seen, base, onto, adopt, ..Default::default() };
-    if git_out(tree, &["merge-base", "--is-ancestor", &target, &tip]).is_ok() { return Synced { status: "current", head: before, ..r }; }
+    let was = if test || onto.is_some() { None } else { base::moving(&root, t) };
+    let r = Synced { target: target.clone(), seen, base, onto, adopt, moved: was.as_ref().map(|_| base::base_of(t)), ..Default::default() };
+    if was.is_none() && git_out(tree, &["merge-base", "--is-ancestor", &target, &tip]).is_ok() { return Synced { status: "current", head: before, ..r }; }
     if test { return probe::test_merge(tree, &tip, Synced { before, ..r }); }
-    if rebase::by_rebase(t) { return rebase::rebase(tree, Synced { before, ..r }); }
-    if let Err(e) = git_out(tree, &["merge", "--no-edit", &target]) {
+    // The files the checkout pins (skip-worktree, assume-unchanged) keep their local change through the update.
+    crate::pool::keeping(tree, || {
+        let s = if let Some(w) = &was { rebase::rebase(tree, Synced { before, upstream: base::upstream(tree, w, &target), ..r }) }
+            else if rebase::by_rebase(t) { rebase::rebase(tree, Synced { before, ..r }) } else { merge(tree, Synced { before, ..r }) };
+        let ok = s.status != "conflict";
+        (s, ok)
+    }).0
+}
+fn merge(tree: &Path, r: Synced) -> Synced {
+    if let Err(e) = git_out(tree, &["merge", "--no-edit", &r.target]) {
         let files = git_out(tree, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
         // Rolled back means: no merge is in progress any more and the branch is where it was.
         let _ = git_out(tree, &["merge", "--abort"]);
-        let restored = head_of(tree) == before && git_out(tree, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err();
-        return Synced { status: "conflict", files, restored, before, out: e.msg, ..r };
+        let restored = head_of(tree) == r.before && git_out(tree, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err();
+        return Synced { status: "conflict", files, restored, out: e.msg, ..r };
     }
     let head = head_of(tree);
-    let overlap = overlap(tree, &before, &head, &target);
-    Synced { status: "merged", before, head, overlap, ..r }
+    let overlap = overlap(tree, &r.before, &head, &r.target);
+    Synced { status: "merged", head, overlap, ..r }
 }
 /// What the update changed here, against what the task itself changed. Unknown (None) counts as overlapping.
 fn overlap(tree: &Path, before: &str, head: &str, target: &str) -> Option<Vec<String>> {
@@ -175,7 +188,10 @@ pub fn behind_msg(why: &str) -> String { format!("Behind main, and not up to dat
 pub fn seen_patch(t: &Obj, r: Option<&Synced>) -> Obj {
     let Some(r) = r.filter(|r| r.status != "error" && r.status != "skip") else { return obj(json!({ "syncRetryAt": crate::clock::now() + retry_ms() })) };
     let mut p = obj(json!({ "syncSeen": r.seen, "syncRetryAt": 0, "syncBlocked": null }));
-    if !r.target.is_empty() && (r.status == "current" || r.status == "merged") { p.put("syncedTo", r.target.clone()); p.put("syncRepairs", 0); }
+    if !r.target.is_empty() && (r.status == "current" || r.status == "merged") {
+        p.put("syncedTo", r.target.clone()); p.put("syncRepairs", 0);
+        if let Some((from, named)) = &r.moved { p.put("from", from.clone()); p.put("fromNamed", *named); p.put("baseSha", r.target.clone()); }
+    }
     if let Some(o) = &r.onto { if !o.is_empty() && (!t.b("syncBranch") || r.adopt) { p.put("syncBranch", o.clone()); } }
     p
 }
