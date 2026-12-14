@@ -38,8 +38,11 @@ pub fn conflict_message(t: &Obj, tree: &str, r: &Synced) -> String {
 }
 /// The conflict goes straight back to the task's agent, as the board's own turn (so an approved merge survives the
 /// repair), at most `review.rounds` times in a row; after that, or when it cannot be sent, the human is asked. `held`
-/// puts the task where the human sees the blocker when nothing was sent. Returns "sent", "asked" or "held".
+/// puts the task where the human sees the blocker when nothing was sent. Returns "sent", "asked", "held" or "merged" (its
+/// own pull request merged on GitHub: land/on_host.rs).
 pub fn conflict_back(id: &str, g: &mut Guard, tree: &str, r: &Synced, held: &mut dyn FnMut(&mut Guard, Obj, Obj)) -> &'static str {
+    // A conflict with the very merge of its own pull request: the task is done, and its agent is told nothing.
+    if g.check().is_ok_and(|t| crate::land::on_host::settled(id, g, &t).unwrap_or(false)) { return "merged"; }
     let Ok(t) = g.set(|t| conflict_found(t, &r.files)) else { return "held" }; // kept for the record of conflicts
     let rounds = setting("review.rounds", Some(&t)).as_i64().unwrap_or(3);
     let repairs = t.i("syncRepairs");

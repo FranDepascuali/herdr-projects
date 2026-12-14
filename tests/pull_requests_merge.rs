@@ -40,8 +40,9 @@ fn a_pull_request_only_merges_at_the_commit_that_was_reviewed_a_commit_pushed_fr
     assert_eq!(t.at("failure").s("title"), "Pull request has commits that were not reviewed"); assert!(t.at("failure").s("detail").contains(&other));
     assert!(!gh_log(&w).contains("pr merge"));
     // it arrives between that look and the merge: GitHub itself refuses (the look itself is first answered late, with a
-    // commit the branch at the remote does not stand at: asked again, not taken for a commit nobody reviewed)
-    w.gh_says(json!({ "head": other, "late": { "head": other, "times": 1 } }));
+    // commit the branch at the remote does not stand at: asked again, not taken for a commit nobody reviewed). The first
+    // late answer goes to the look for a merge made on GitHub (land/on_host.rs)
+    w.gh_says(json!({ "head": other, "late": { "head": other, "times": 2 } }));
     let looks = || gh_log(&w).lines().filter(|l| *l == "pr view 7 --json headRefOid").count();
     let looked = looks();
     finish_line::approve(&id, None, false).unwrap();

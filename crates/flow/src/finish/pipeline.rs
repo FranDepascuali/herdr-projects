@@ -77,6 +77,8 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
             fail(g, f, FailHow { keep_intent: true, ..Default::default() })?;
             return Ok(());
         }
+        // Its pull request merged or closed on GitHub meanwhile: nothing is brought in, checked or pushed (land/on_host.rs).
+        if crate::land::on_host::settled(id, g, &t)? { return Ok(()); }
         let r = sync::sync_main(&t, &tree);
         if r.status == "conflict" { sync::conflict_back(id, g, &tree, &r, &mut |g, failure, seen| { let _ = fail(g, failure, FailHow { keep_intent: true, patch: seen }); }); return Ok(()); }
         // Main could not be read (status "error"): the finished work is not failed for it. It is checked and reviewed,
@@ -176,6 +178,7 @@ pub fn pipeline(id: &str, g: &mut Guard, text: &str, keep_intent: bool, reason: 
     // A task that has a pull request pushes to it also with `merge.pr` turned off since: it merges through that pull
     // request, at the commit checked here, so what was merged in after its review must be on it (#307).
     if !tree.is_empty() && (ch.b("merge.pr") || t.b("pr")) && !research && why.is_none() {
+        if crate::land::on_host::settled(id, g, &t)? { return Ok(()); }
         let tp = Path::new(&tree);
         let base = [t.s("baseSha"), t.s("from")].into_iter().find(|s| !s.is_empty()).unwrap_or("HEAD").to_string();
         let pushed = (|| -> Res<Option<String>> {

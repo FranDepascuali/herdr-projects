@@ -11,6 +11,9 @@ use sw::housekeeping::poll_prs;
 use sw::json::*;
 use sw::store::tasks::{update, Change};
 
+/// Merged or closed on GitHub by someone else: the board leaves the branch alone.
+mod merged_on_github;
+
 fn pr_world(more: serde_json::Value) -> World {
     let mut s = json!({ "review.when": "never" });
     for (k, v) in more.as_object().cloned().unwrap_or_default() { s[k] = v; }

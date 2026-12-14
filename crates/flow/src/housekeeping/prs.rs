@@ -1,25 +1,28 @@
 //! Pull requests are watched: failed checks, a requested change or new feedback wake the agent; a merge made
-//! elsewhere marks the task done. Conflicts with main are found by the board's own sync (sync.rs), not here.
-//! A task waiting on a login is the human's: pull-request feedback does not wake its agent until that is cleared.
+//! elsewhere marks the task done, also while its agent works (land/on_host.rs). Conflicts with main are found by the
+//! board's own sync (sync.rs), not here. A task waiting on a login is the human's: pull-request feedback does not wake
+//! its agent until that is cleared.
 use crate::actions::finish_line::send_failure;
 use crate::clock::now;
 use crate::finish::shared::approval_message;
-use crate::flow::{git::{board_comment, drop_remote_branch, gh, gh_user, pr_number, remote_head, CHECK_BAD, CHECK_GOOD}, sidebar::tell_sidebar, spaces::tidy_mark};
+use crate::flow::{git::{board_comment, gh, gh_user, pr_number, remote_head, CHECK_BAD, CHECK_GOOD}, sidebar::tell_sidebar};
 use crate::json::*;
-use crate::land::{checks, readable};
+use crate::land::{checks, on_host, readable};
 use crate::runner::{runner_alive, spawn_runner};
-use crate::store::{failures::failure_patch, repos::{folder_of, git_out}, settings::lookup::setting, tasks::{get, list, update_wait, Change, ListOpts, Task}};
+use crate::store::{failures::failure_patch, repos::folder_of, settings::lookup::setting, tasks::{get, list, update_wait, Change, ListOpts, Task}};
 
 fn needs_login(t: &Task) -> bool { t.at("failure").b("auth") || (t.s("stage") == "asks" && t.s("kind") == "auth") }
 
 pub fn poll_prs() {
     super::fetch_mains();
     for first in list(ListOpts::default()) {
-        if !first.b("pr") || first.b("prMerged") || runner_alive(&first) || (first.s("stage") == "working" && !first.b("autoMerge")) || needs_login(&first) { continue; }
+        // A working task, or one waiting on a login, is still asked: only a merge made elsewhere is taken from it.
+        if !first.b("pr") || first.b("prMerged") || runner_alive(&first) { continue; }
         // Its checks as the token can read them (land/readable.rs): a fine-grained token cannot read GitHub's list.
         match readable::pr_view(&folder_of(first.s("id")), first.s("pr"), "state,reviewDecision,author,comments,reviews,headRefOid,mergeCommit") {
             Ok(r) => poll_one(first.s("id"), first.s("pr"), &r.view, r.via()),
-            Err(said) => unread(first.s("id"), &said),
+            Err(said) if !needs_login(&first) => unread(first.s("id"), &said),
+            Err(_) => {}
         }
     }
 }
@@ -42,10 +45,6 @@ enum Then { Nothing, Merged, Closed, Unreviewed, Land, Wake }
 fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
     let root = folder_of(id);
     let mut then = Then::Nothing;
-    // What was merged is the pull request's head, not whatever the local branch holds by now: a commit made here since
-    // (never pushed, or pushed after the merge) landed nowhere, so its branch and worktree are not thrown away.
-    let local = || get(id).filter(|c| c.b("branch")).and_then(|c| git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", c.s("branch"))]).ok()).unwrap_or_default();
-    let covered = |tip: &str, head: &str| tip.is_empty() || tip == head || (!head.is_empty() && git_out(&root, &["merge-base", "--is-ancestor", tip, head]).is_ok());
     let mut mode = "always";
     let mut legacy = false;
     // The pull request names another commit than the one reviewed here. Someone pushed to it, unless the branch at the
@@ -65,21 +64,16 @@ fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
     let detail = if failed.is_empty() { String::new() } else if same(&prev) { prev.t("detail") } else { checks::failed_detail(&root, pr, &bad) };
     let res = update_wait(id, 10000, |t| {
         if t.b("archivedAt") || t.s("pr") != pr || runner_alive(t) { return Ok(Change::Keep); } // archived or active since the request started: next poll
+        // What was merged is the pull request's head, not whatever the local branch holds by now (on_host.rs).
         if j.s("state") == "MERGED" {
-            let h = if !head.is_empty() { head.clone() } else { t.t("prHead") };
-            mode = if covered(&local(), &h) { "always" } else { "merged" };
-            t.put("stage", "done"); t.put("mergedAt", now()); if j.at("mergeCommit").b("oid") { t.put("mergeCommit", j.at("mergeCommit").t("oid")); } let tm = tidy_mark(t, mode, ""); t.put("tidy", tm.unwrap_or(Value::Null)); t.put("msg", format!("Merged: {pr}"));
-            t.put("failure", Value::Null); t.put("prFailure", Value::Null); t.put("prMerged", true); t.put("prState", "merged"); t.put("autoMerge", false); t.put("mergeIntent", Value::Null);
+            mode = on_host::mark_merged(t, j);
             then = Then::Merged;
             return Ok(Change::Write);
         }
         // Closed without merging while its merge was awaited: GitHub will not merge it any more, so the task says so and
         // waits for you instead of claiming a merge is on its way.
-        if j.s("state") == "CLOSED" && t.b("autoMerge") {
-            t.put("autoMerge", false); t.put("autoMergeLocal", false); t.put("stage", "approval"); t.put("mergeFailed", true); t.put("mergeIntent", Value::Null); t.put("requireApproval", true); t.put("prState", "closed");
-            t.put("msg", "Pull request was closed without merging");
-            let detail = format!("Pull request: {pr}\nBranch: {}\n\nGitHub reports it as closed, not merged. The approved merge did not happen.", t.so("branch").unwrap_or("unknown"));
-            for (k, v) in failure_patch(&obj(json!({ "stage": "merge", "title": "Pull request was closed without merging", "detail": detail, "next": "Reopen the pull request (gh pr reopen) and approve again, or open a new one from the task's branch. Nothing was cleaned up; the work is still on its branch.", "agentCanFix": false, "auth": false }))) { t.insert(k, v); }
+        if j.s("state") == "CLOSED" && t.b("autoMerge") && !needs_login(t) {
+            on_host::mark_closed(t);
             then = Then::Closed;
             return Ok(Change::Write);
         }
@@ -190,15 +184,8 @@ fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
     });
     let Ok(t) = res else { return };
     match then {
-        Then::Merged => {
-            // The issues its work closes (`merge.closes`): GitHub's own, or closed here (land/closes.rs).
-            let closed = crate::land::closes::after_landing(&t, &root, t.s("mergeCommit"));
-            let t = if closed.is_empty() { t } else { update_wait(id, 10000, |t| { let m = format!("{}. {closed}", t.s("msg").trim_end_matches('.')); t.put("msg", m); Ok(Change::Write) }).unwrap_or(t) };
-            tell_sidebar(&t);
-            crate::land::cleanup::cleanup_job(id, mode);
-            let t = get(id).unwrap_or(t);
-            drop_remote_branch(&root, t.s("branch"), &if mode == "always" { if head.is_empty() { t.t("prHead") } else { head.clone() } } else { String::new() });
-        }
+        // The issues its work closes (`merge.closes`), the clean-up and the branch at the remote (on_host.rs).
+        Then::Merged => on_host::after_merged(id, t, mode, j, false),
         Then::Unreviewed => { tell_sidebar(&t); if legacy { gh(&["pr", "merge", &pr_number(pr), "--disable-auto"], &root, 60000); } }
         Then::Closed => tell_sidebar(&t),
         Then::Land => { spawn_runner("land", id, &[]); }

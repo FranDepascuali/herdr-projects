@@ -105,6 +105,8 @@ pub fn land_core(id: &str, g: &mut Guard) -> Res<()> {
     // One merge at a time in a repo: behind another task this one waits, and catches up with main when its turn comes.
     if !take_turn(id, g)? { return Ok(()); }
     let mut t = g.check()?;
+    // Merged on GitHub already (or closed there): nothing is rebased, pushed or merged again (on_host.rs).
+    if super::on_host::settled(id, g, &t)? { return Ok(()); }
     let root = folder_of(t.s("id"));
     let tree = sync::tree_of(&t);
     let how = setting_text("merge.method", Some(&t)); // read right before the merge. squash by default
