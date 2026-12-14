@@ -158,6 +158,13 @@ it merges:
 A conflict found here goes back to the agent the same way, and the merge you approved is retried after its repair. A
 checkout with unsaved files is never forced. Merging without your yes: [merging by itself](gate.md#merging-by-itself).
 
+**A pull request merged or closed on GitHub.** Before the board brings a task's branch up to date with main, merges it,
+pushes it or sends its agent a conflict, it asks GitHub for the pull request's state (`gh pr view --json
+state,mergedAt,mergeCommit`). Merged there (by you, someone else or a merge queue), the task is done as merged, with
+GitHub's merge commit, and its branch is left as it is: no rebase, no push, no word to its agent, also when the squash
+commit conflicts with the branch. Closed without merging, the task says so and waits for you. The pull request poll
+(every two minutes) notices a merge made on GitHub as well, also while the task's agent is working.
+
 ### Closing GitHub issues
 
 A task added for GitHub issues says which ones its work closes: `herdr-projects add "Fix the login" --merge.closes 2203,2204`
