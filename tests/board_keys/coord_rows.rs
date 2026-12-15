@@ -91,6 +91,7 @@ fn a_coordinator_that_asks_you_stands_under_needs_you_and_is_counted_and_a_coord
     let now = sw::clock::now();
     let (_w, mut s) = far_board(json!({ "machine": { "state": "working", "doing": "Cleaning old worktrees", "began": now - 120000 },
         "project:gtm": { "state": "idle", "talk": [{ "you": false, "text": "Two PRs wait on CI. Want me to retry #11?" }], "at": now - 60000 } }), json!({}), json!([]));
+    sw::clock::set(Some(now));
     let l = s.screen(120).join("\n");
     // the right side as on tasks: how long it has worked, how long ago it spoke; never a line under it
     assert!(regex::Regex::new(r"\n[ ▌]  ◐ ▸ otherbox  0 tasks +2m *\n").unwrap().is_match(&l) && !l.contains("Cleaning old worktrees"), "{l}");
