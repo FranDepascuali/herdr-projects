@@ -13,6 +13,8 @@ use sw::store::tasks::{update, Change};
 
 /// Merged or closed on GitHub by someone else: the board leaves the branch alone.
 mod merged_on_github;
+/// The agent's own pull request into another branch: the task's, merged or not, and never a second one.
+mod agent_pr_elsewhere;
 
 fn pr_world(more: serde_json::Value) -> World {
     let mut s = json!({ "review.when": "never" });

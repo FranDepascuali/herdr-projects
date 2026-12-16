@@ -1,13 +1,15 @@
 //! A task's pull request as GitHub has it now, asked right before the board brings the branch up to date with main,
 //! merges it, pushes it or sends its agent a conflict. Merged there (by anyone, on GitHub or by the board), the task is
 //! done as merged, as the pull request poll makes it (housekeeping/prs.rs), and its branch is left as it is: no rebase,
-//! no push, no word to the agent. Closed without merging, the task says so and waits for you.
+//! no push, no word to the agent. Closed without merging, the task says so and waits for you. A pull request the agent
+//! opened itself for the branch into another branch than main makes that branch the task's base before any of that.
 use crate::clock::now;
 use crate::err::Res;
-use crate::flow::{git::{drop_remote_branch, gh, pr_number}, sidebar::tell_sidebar, spaces::tidy_mark};
+use crate::flow::{git::{drop_remote_branch, gh, has_origin, pr_number}, sidebar::tell_sidebar, spaces::tidy_mark};
 use crate::json::*;
 use crate::runner::Guard;
 use crate::store::failures::failure_patch;
+use crate::store::settings::lookup::setting;
 use crate::store::repos::{folder_of, git_out};
 use crate::store::tasks::{get, update_wait, Change, Task};
 use std::path::Path;
@@ -64,6 +66,7 @@ pub fn mark_closed(t: &mut Task) {
 /// Asked by a runner that holds the task, before it touches the branch: true when GitHub says the pull request merged
 /// or closed, and the task now says so. The caller then stops, and does nothing more to the branch or the agent.
 pub fn settled(id: &str, g: &mut Guard, t: &Task) -> Res<bool> {
+    let t = &adopt(id, g, t)?;
     if !t.b("pr") || t.b("prMerged") { return Ok(false); }
     match ask(&folder_of(id), t.s("pr")) {
         Host::Merged(j) => {
@@ -79,4 +82,18 @@ pub fn settled(id: &str, g: &mut Guard, t: &Task) -> Res<bool> {
         }
         Host::Open | Host::Unknown => Ok(false),
     }
+}
+/// The task has no pull request on record and no branch named to land on, and its agent opened one for the branch into
+/// another branch than origin's main: the branch it merges into is the task's base from now on (`prBase`,
+/// sync/base.rs), so the branch is never brought onto main, and the finish takes that pull request as the task's or
+/// opens the next one into the same branch, never a second one into main. An open one is looked at first, else the
+/// newest that merged.
+fn adopt(id: &str, g: &mut Guard, t: &Task) -> Res<Task> {
+    let root = folder_of(id);
+    if t.b("pr") || t.b("prBase") || !t.b("branch") || setting("merge.pr", Some(t)) != json!(true) || !has_origin(&root) || crate::sync::named_base(&root, t).is_some() { return Ok(t.clone()); }
+    let prs = crate::finish::already::prs_of(t.s("branch"), &root);
+    let of = |state: &str| prs.iter().find(|p| p.s("state") == state).map(|p| p.t("baseRefName"));
+    let base = of("OPEN").or_else(|| of("MERGED")).unwrap_or_default();
+    if base.is_empty() || base == crate::sync::default_branch(&root) { return Ok(t.clone()); }
+    g.set(|t| t.put("prBase", base.clone()))
 }

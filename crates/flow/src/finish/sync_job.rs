@@ -21,6 +21,7 @@ pub fn sync_job(id: &str, force: bool) {
         g.expect(&t, &[]);
         // Main moved because its own pull request merged on GitHub (or it was closed there): the branch is left alone.
         if crate::land::on_host::settled(id, &mut g, &t)? { return Ok(()); }
+        let t = g.check()?;
         let tp = Path::new(&tree);
         // Only a task at rest is merged into. One that is not, or whose main cannot be read, is held as "behind main".
         let mut why = String::new();

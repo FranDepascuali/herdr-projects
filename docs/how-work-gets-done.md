@@ -171,6 +171,13 @@ GitHub's merge commit, and its branch is left as it is: no rebase, no push, no w
 commit conflicts with the branch. Closed without merging, the task says so and waits for you. The pull request poll
 (every two minutes) notices a merge made on GitHub as well, also while the task's agent is working.
 
+**A pull request the agent opened itself into another branch.** A task started from main whose agent opened a pull
+request for its branch into another branch (`native/next`) by hand keeps up with that branch from then on: before the
+same steps, the board looks up the branch's pull requests on GitHub (an open one first, else one that merged), and the
+branch it merges into becomes the task's base. The task's branch is never brought onto main, the open pull request is
+the task's, work already merged there ends as "Already merged in #N", and new work gets its pull request into that
+branch, never a second one into main. A `workspace.from` you set still wins.
+
 ### Closing GitHub issues
 
 A task added for GitHub issues says which ones its work closes: `herdr-projects add "Fix the login" --merge.closes 2203,2204`

@@ -107,6 +107,7 @@ pub fn land_core(id: &str, g: &mut Guard) -> Res<()> {
     let mut t = g.check()?;
     // Merged on GitHub already (or closed there): nothing is rebased, pushed or merged again (on_host.rs).
     if super::on_host::settled(id, g, &t)? { return Ok(()); }
+    t = g.check()?;
     let root = folder_of(t.s("id"));
     let tree = sync::tree_of(&t);
     let how = setting_text("merge.method", Some(&t)); // read right before the merge. squash by default

@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// The pull requests GitHub has for this head branch, newest first: { number, url, state, baseRefName }. None when gh
 /// cannot say.
-fn prs_of(branch: &str, cwd: &Path) -> Vec<Value> {
+pub fn prs_of(branch: &str, cwd: &Path) -> Vec<Value> {
     if branch.is_empty() { return vec![]; }
     let r = gh(&["pr", "list", "--head", branch, "--state", "all", "--limit", "10", "--json", "number,url,state,baseRefName"], cwd, 60000);
     if r.status != 0 { return vec![]; }
